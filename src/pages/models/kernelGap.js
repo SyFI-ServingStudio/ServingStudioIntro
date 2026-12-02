@@ -7,7 +7,8 @@
    critical path of the section's cost tree (`nodes`), its layers summed.
    Under a `sum` every child adds, and a run of identical siblings shown once
    (`copies`) adds once per copy; under a `max` or `parallel` only the slowest
-   child counts. Each leaf's limit time is scaled by the same repeats as its
+   child counts, scaled to the node's own time (the Analyzer divides the
+   slowest child by the node's overlap). Each leaf's limit time is scaled by the same repeats as its
    predicted time, so the two columns compare the same calls. */
 
 /* Which limit the gap is measured against, by `limits` field. */
@@ -28,8 +29,10 @@ export const BOUNDS = [
 ];
 
 /* Each leaf node's weight in its section's time: the number of its calls on
-   the critical path (its Scale repeats times the copies it stands for), 0
-   off the path. `nodes` is the Analyzer's pre-order list with depths. */
+   the critical path (its Scale repeats times the copies it stands for, times
+   any overlap factor above it), 0 off the path, so the leaves' `ms` times
+   their weights add up to the section's time. `nodes` is the Analyzer's
+   pre-order list with depths. */
 export function leafWeights(nodes) {
   const weights = new Map();
   const children = nodes.map(() => []);
@@ -47,13 +50,15 @@ export function leafWeights(nodes) {
     }
     const kids = children[index];
     if (node.kind === "max" || node.kind === "parallel") {
-      // Only the slowest child is on the path; one copy of it.
+      // Only the slowest child is on the path; one copy of it, scaled to
+      // this node's time (max(children) / overlap).
       const slowest = kids.reduce(
         (best, kid) =>
           best == null || nodes[kid].total_ms > nodes[best].total_ms ? kid : best,
         null,
       );
-      if (slowest != null) visit(slowest, multiplier);
+      if (slowest == null || !(nodes[slowest].ms > 0)) return;
+      visit(slowest, (multiplier * node.ms) / nodes[slowest].ms);
       return;
     }
     for (const kid of kids) visit(kid, multiplier * (nodes[kid].copies ?? 1));

@@ -34,6 +34,24 @@ test("weights follow the critical path: scale repeats, copies under a sum, slowe
   assert.equal(total, nodes[0].total_ms);
 });
 
+test("a max with overlap scales its slowest child to the node's time", () => {
+  // scale ×2 over a parallel of two streams that overlap by 1.6:
+  // max(4, 2) / 1.6 = 2.5 ms per layer.
+  const overlapped = [
+    { node: 0, depth: 0, kind: "scale", ms: 2.5, total_ms: 5 },
+    { node: 1, depth: 1, kind: "parallel", ms: 2.5, total_ms: 5, overlap: 1.6 },
+    { node: 2, depth: 2, kind: "sum", ms: 4, total_ms: 8 },
+    { node: 3, depth: 3, kind: "leaf", slot: 0, ms: 3, total_ms: 6 },
+    { node: 4, depth: 3, kind: "leaf", slot: 1, ms: 1, total_ms: 2 },
+    { node: 5, depth: 2, kind: "leaf", slot: 2, ms: 2, total_ms: 4 },
+  ];
+  const weights = leafWeights(overlapped);
+  assert.deepEqual(Object.fromEntries(weights), { 3: 1.25, 4: 1.25 });
+  let total = 0;
+  for (const [index, weight] of weights) total += overlapped[index].ms * weight;
+  assert.equal(total, overlapped[0].total_ms);
+});
+
 const limits = {
   ms: [2, 1, 1, 1.5, 1, 0],
   locked: {
