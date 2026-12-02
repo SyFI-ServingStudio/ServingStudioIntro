@@ -954,6 +954,7 @@
 /* A speculative member's acceptance: a short percentage beside the facts. */
 .acceptedField {
   max-width: 12rem;
+  margin-top: 12px;
 }
 
 .percentInput {
@@ -1212,4 +1213,50 @@
 
 .readMoreHost {
   height: 100%;
+}
+
+/* A small "?" whose explanation opens on hover or keyboard focus. */
+/* The tip spans the row it sits in, so it stays inside the column. */
+.sectionTimes[data-speculative] div {
+  position: relative;
+}
+
+.hint {
+  display: inline-block;
+}
+
+.hintButton {
+  width: 1.4em;
+  height: 1.4em;
+  padding: 0;
+  border: 1px solid var(--subtle);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--subtle);
+  font-size: 0.85em;
+  line-height: 1;
+  cursor: help;
+}
+
+.hintTip {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  display: none;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-fine);
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.hint:hover .hintTip,
+.hint:focus-within .hintTip {
+  display: block;
 }

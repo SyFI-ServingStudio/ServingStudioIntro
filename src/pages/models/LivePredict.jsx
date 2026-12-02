@@ -26,7 +26,7 @@ import s from "./Models.module.css";
    selector, its data-parallel groups, a speculative member's verify width)
    and the fields /models gives each selector (`caseFields`). A speculative
    member also takes the share of drafted tokens a verify step accepts, and
-   the answer adds tokens per step and decode TPOT. */
+   the answer adds tokens accepted per step and decode TPOT. */
 export function LivePredict({
   preset,
   member,
@@ -331,13 +331,6 @@ function Workbench({
             </label>
           )}
         </div>
-        {queryWidth != null && (
-          <AcceptedField
-            value={acceptedText}
-            invalid={Boolean(accepted?.problem)}
-            onChange={(text) => edit({ accepted: text })}
-          />
-        )}
         {groupCount > 1 && !plan.mirror && (
           <div className={s.groupTabs} role="radiogroup" aria-label="DP group">
             {groups.map((group, index) => (
@@ -368,6 +361,15 @@ function Workbench({
             onChange={setGroup}
             limit={limit}
             fields={shape.fields}
+            accepted={
+              queryWidth != null && (
+                <AcceptedField
+                  value={acceptedText}
+                  invalid={Boolean(accepted?.problem)}
+                  onChange={(text) => edit({ accepted: text })}
+                />
+              )
+            }
             label={
               groupCount === 1
                 ? null
@@ -454,7 +456,7 @@ function usePrediction(body, onTimes, onPending) {
   return { ...state, retry: () => setAttempt((n) => n + 1) };
 }
 
-function GroupEditor({ group, onChange, limit, fields, label }) {
+function GroupEditor({ group, onChange, limit, fields, label, accepted }) {
   const verify = fields.decode.name === "decode_requests";
   const setRow = (list, index, row) =>
     onChange({
@@ -537,6 +539,7 @@ function GroupEditor({ group, onChange, limit, fields, label }) {
           <Plus size={16} aria-hidden="true" />
           Add decodes
         </button>
+        {accepted}
       </fieldset>
       <div className={s.presets} aria-label="Example batches" role="group">
         <span>Start from</span>
@@ -633,6 +636,13 @@ function RemoveButton({ label, onClick }) {
 
 /* ---------- The answer ---------- */
 
+// The decode requests a batch holds, over the groups it times.
+const decodeCount = (groups, groupCount) =>
+  groups
+    .slice(0, groupCount)
+    .flatMap((g) => g.decodes)
+    .reduce((sum, d) => sum + Number(d.count || 0), 0);
+
 function batchText(groups, groupCount, tokens) {
   const all = groups.slice(0, groupCount);
   if (tokens) {
@@ -642,9 +652,7 @@ function batchText(groups, groupCount, tokens) {
   }
   const prefills = all.flatMap((g) => g.prefills);
   const appended = prefills.reduce((sum, p) => sum + Number(p.append || 0), 0);
-  const decodes = all
-    .flatMap((g) => g.decodes)
-    .reduce((sum, d) => sum + Number(d.count || 0), 0);
+  const decodes = decodeCount(groups, groupCount);
   const parts = [];
   if (prefills.length)
     parts.push(
@@ -734,7 +742,10 @@ function Result({
           </strong>
         )}
         {speculative && !busy && !shaped.problem && (
-          <Speculative speculative={speculative} />
+          <Speculative
+            speculative={speculative}
+            decodes={decodeCount(groups, groupCount)}
+          />
         )}
         {shaped.problem ? (
           <p>{shaped.problem}</p>
@@ -782,48 +793,69 @@ function Result({
 }
 
 /* What one verify step yields each decode request at the accepted share:
-   tokens per step and decode TPOT, the iteration's time over them. */
-function Speculative({ speculative }) {
+   tokens per step, decode TPOT (the iteration's time over them) and the
+   decode tokens per second they give, per request and for the batch. The
+   explanation sits behind a small "?" that opens on hover or focus. */
+function Speculative({ speculative, decodes }) {
   const { draft_tokens, accepted_draft_fraction, tokens_per_step, decode_tpot_ms } =
     speculative;
+  // A batch with no decode request gains nothing from speculation: show none of it.
+  if (decode_tpot_ms == null) return null;
   const percent = `${+(accepted_draft_fraction * 100).toFixed(1)}%`;
+  const perRequest = 1000 / decode_tpot_ms;
+  const rate = (value) =>
+    value.toLocaleString("en-US", { maximumFractionDigits: value < 100 ? 1 : 0 });
   return (
-    <>
-      <dl className={s.sectionTimes} data-speculative="">
-        <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
-          <dt>Tokens per step</dt>
-          <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
-        </div>
-        <div
-          title={
-            decode_tpot_ms == null
-              ? "The batch has no decode request"
-              : `${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens per step`
-          }
-        >
-          <dt>Decode TPOT</dt>
-          <dd data-ms={decode_tpot_ms ?? undefined}>
-            {decode_tpot_ms == null ? (
-              <span className={s.soft}>–</span>
-            ) : (
-              <>
-                {formatMs(decode_tpot_ms)} <span>ms</span>
-              </>
-            )}
-          </dd>
-        </div>
-      </dl>
-      <p className={s.predictNote} data-speculative-note="">
-        Each decode request drafts {draft_tokens} tokens, and the target model
-        checks them in one pass over {draft_tokens + 1} positions per request (the
-        verify width: the drafts plus one token of its own). <b>Tokens per step</b>{" "}
-        is how many tokens a decode request gains from that pass on average: its own
-        token plus the accepted drafts, 1 + {percent} × {draft_tokens}.{" "}
-        <b>Decode TPOT</b> is the time per output token: the iteration time above
-        divided by tokens per step. Prefills in the same batch lengthen the
-        iteration, so they raise it too.
-      </p>
-    </>
+    <dl className={s.sectionTimes} data-speculative="">
+      <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
+        <dt>
+          Tokens accepted per step{" "}
+          <span className={s.hint}>
+            <button
+              type="button"
+              className={s.hintButton}
+              aria-label="What these mean"
+            >
+              ?
+            </button>
+            <span className={s.hintTip} role="tooltip">
+              Each decode request drafts {draft_tokens} tokens; the target checks
+              them in one pass over {draft_tokens + 1} positions (the verify width).
+              <br />
+              <b>Tokens accepted per step</b>: tokens a decode request gains per
+              pass on average (its own token plus the accepted drafts), 1 +{" "}
+              {percent} × {draft_tokens}.
+              <br />
+              <b>Decode TPOT</b>: iteration time ÷ tokens accepted per step.
+              Prefills in the batch lengthen the iteration and raise it.
+              <br />
+              <b>Decode tokens/s</b>: 1 ÷ TPOT for one request; times the decode
+              requests for the batch.
+            </span>
+          </span>
+        </dt>
+        <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
+      </div>
+      <div
+        title={`${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens accepted per step`}
+      >
+        <dt>Decode TPOT</dt>
+        <dd data-ms={decode_tpot_ms}>
+          {formatMs(decode_tpot_ms)} <span>ms</span>
+        </dd>
+      </div>
+      <div title={`${perRequest} tokens/s per request; ${decodes} decode requests`}>
+        <dt>
+          Decode tokens/s{" "}
+          {decodes > 1 && (
+            <small>
+              per request · {rate(perRequest * decodes)} for the {decodes} decodes
+            </small>
+          )}
+        </dt>
+        <dd data-rate={perRequest}>{rate(perRequest)}</dd>
+      </div>
+    </dl>
   );
 }
 
