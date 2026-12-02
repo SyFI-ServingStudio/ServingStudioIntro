@@ -2,14 +2,19 @@
 
    Everything comes from ServingStudio Sim's public API, through the same
    origin and proxy as the other pages (kernelData.js): /simulations/presets
-   lists every deployment a reader can simulate and what each recording holds,
-   /workloads the generator and the CSV formats the service takes, POST /simulate queues a run and GET /simulations/{id} reads
+   lists every deployment a reader can simulate, described by its parameters
+   (presetSpace.js gives its configurations), and what each recording holds;
+   /simulations/presets/{preset}?<axes> gives one configuration: its GPUs,
+   pools, KV caches and why it cannot run a recording; /workloads the generator and the CSV formats the service takes, POST /simulate queues a run and GET /simulations/{id} reads
    it until it is done. What a trace holds, which columns an upload needs and
    why a deployment cannot run are the service's answers. */
 
 import { archName, load, send } from "../kernels/kernelData";
+import { memberPath } from "../models/modelData";
 
 export const loadSimPresets = () => load("simulations/presets");
+export const loadSimConfiguration = (preset, params) =>
+  load(memberPath("simulations/presets/{preset}", preset, params));
 export const loadWorkloads = () => load("workloads");
 
 export const startSimulation = (body) =>
@@ -63,6 +68,18 @@ export function presetName(preset, archNames) {
       ? [...new Set(pools.map((p) => WORKERS[p.worker] ?? p.worker))]
       : [DEPLOYMENTS[preset.deployment] ?? preset.deployment];
   return [...workers, ...archs].join(", ");
+}
+
+/* A configuration (`{params}`) as /simulations/presets/{preset} describes it
+   once loaded (`state`: {data} or {error}): its `gpus`, `pools`, `error` and
+   `unavailable`. Until then it is `loading`; one that failed to load gives
+   `failed`. Either way it has no pools and nothing unavailable yet. */
+export function memberFromConfiguration(member, state) {
+  if (state.data) return state.data;
+  const empty = { params: member.params, gpus: null, pools: {}, unavailable: {} };
+  if (state.error)
+    return { ...empty, failed: state.error.reason ?? state.error.message };
+  return { ...empty, loading: true };
 }
 
 // The pool whose worker drafts tokens, and how many per step.

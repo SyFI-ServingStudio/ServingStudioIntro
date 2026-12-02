@@ -17,7 +17,7 @@ import {
   vllmAddsText,
 } from "../src/components/kvCache.js";
 
-// Pools of /simulations/presets as the public API served them.
+// Pools of /simulations/presets/{preset} configurations as the public API served them.
 const kv = JSON.parse(
   readFileSync(new URL("./fixtures/kv-cache.json", import.meta.url)),
 );

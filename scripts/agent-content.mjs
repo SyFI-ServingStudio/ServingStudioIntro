@@ -50,7 +50,6 @@ import {
   renderDeploymentPage,
   predictUrl,
   renderKernelPage,
-  shownMember,
 } from "./agent-detail-pages.mjs";
 import { htmlToMarkdown, prerenderPages } from "./prerender-pages.mjs";
 import { archOfSim, RUN_VIEW } from "../src/pages/models/servingRun.js";
@@ -58,6 +57,7 @@ import { injectStaticContent } from "./static-markup.mjs";
 import {
   axesText,
   code,
+  constraintsText,
   join,
   plural,
   predictable,
@@ -149,12 +149,12 @@ function modelsBody({ models }, links) {
     );
     if (!checkpoint.presets.length) lines.push("No public deployment yet.");
     for (const preset of checkpoint.presets) {
-      const timed = preset.members.filter(predictable).length;
       const details = [
         code(preset.id),
         preset.gpu,
         preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-        `${timed} of ${plural(preset.members.length, "configuration")} can be timed`,
+        constraintsText(preset.constraints),
+        `${preset.predictable ?? "?"} of ${plural(preset.configurations, "configuration")} can be timed`,
       ].filter(Boolean);
       lines.push(
         `- [${text(preset.arch_name ?? preset.arch)}](${links.page("models", { preset: preset.id })}): ${details.join("; ")}; details: [Markdown](${links.file(deploymentPagePath(preset.id))})`,
@@ -256,7 +256,8 @@ function servingRunsBody({ models, simulationPresets, workloads }, links) {
       `${preset.deployment} deployment`,
       join(pools),
       preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-      plural(preset.members.length, "configuration"),
+      constraintsText(preset.constraints),
+      plural(preset.configurations, "configuration"),
       captures.length ? `captures: ${join(captures)}` : null,
     ].filter(Boolean);
     lines.push(
@@ -334,13 +335,15 @@ export function renderCatalogPage(page, catalogs, links) {
 
 /* The ready `GET` links llms.txt opens with: one batch timed and one
    request's KV cache sized on the first deployment that can be timed, and one
-   kernel kind's measured rows. Null without the API's catalogs. */
-export function quickStart(catalogs, apiBase) {
+   kernel kind's measured rows. A deployment's example is its default
+   configuration's tree (`trees`, by preset id, from fetchDetails). Null
+   without the API's catalogs. */
+export function quickStart(catalogs, apiBase, trees = new Map()) {
   if (!catalogs) return null;
   let deployment = null;
   for (const checkpoint of catalogs.models.checkpoints) {
     for (const preset of checkpoint.presets) {
-      const member = shownMember(preset);
+      const member = trees.get(preset.id);
       const predict = member && predictable(member) ? predictUrl(apiBase, preset.id, member) : null;
       if (!predict) continue;
       deployment = {
@@ -370,6 +373,7 @@ export function quickStart(catalogs, apiBase) {
    together. */
 export function renderLlmsText({
   links,
+  trees,
   pages,
   posts,
   skills,
@@ -377,7 +381,7 @@ export function renderLlmsText({
   kernelPages = [],
   deploymentPages = [],
 }) {
-  const start = quickStart(catalogs, links.api);
+  const start = quickStart(catalogs, links.api, trees);
   const modelsPage = pages.find((page) => page.name === "Models");
   const kernelsPage = pages.find((page) => page.name === "Kernels");
   const lines = [
@@ -733,6 +737,7 @@ export function agentContent({
         "llms.txt",
         renderLlmsText({
           links,
+          trees: details?.trees,
           pages: pages.map((page) => ({
             name: page.name,
             markdown: links.file(markdownFile(page)),

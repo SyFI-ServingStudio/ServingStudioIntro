@@ -29,7 +29,7 @@ const SHAPE_ARGS = 5;
 
 /* One member's cost tree: how the simulator puts an iteration's time
    together from kernel calls. `tree` (/models/.../tree) names each section's
-   kernel calls, their kernels and configs; `member` (/models) counts them. `times` is the Analyzer's tree of
+   kernel calls, their kernels and configs. `times` is the Analyzer's tree of
    the batch Live predict last timed, { section: nodes }: every node's time
    for one call and its share of the section, after its repeats. `kernels`
    maps a kind to its catalog entry, for the leaf's title and link. While
@@ -39,7 +39,6 @@ const SHAPE_ARGS = 5;
    kernel or by kernel type. `aside` (Live predict) sits beside the rows,
    level with their top, under the panel's heading. */
 export function CostTreeExplorer({
-  member,
   tree,
   error,
   kernels,
@@ -79,7 +78,6 @@ export function CostTreeExplorer({
   return (
     <Tree
       key={JSON.stringify([tree.preset, tree.params])}
-      member={member}
       tree={tree}
       kernels={kernels ?? new Map()}
       times={times}
@@ -133,17 +131,7 @@ const VIEWS = [
   ["kinds", "By kernel type"],
 ];
 
-function Tree({
-  member,
-  tree,
-  kernels,
-  times,
-  share,
-  pending,
-  view,
-  onView,
-  aside,
-}) {
+function Tree({ tree, kernels, times, share, pending, view, onView, aside }) {
   const [sectionIndex, setSection] = useState(0);
   const section = tree.sections[Math.min(sectionIndex, tree.sections.length - 1)];
   const nodes = times?.[section.section] ?? null;
@@ -164,6 +152,8 @@ function Tree({
     });
 
   const total = nodes?.[0].total_ms;
+  const slots = tree.sections.flatMap((item) => item.slots);
+  const configs = new Set(slots.map((slot) => slot.config)).size;
   const rows = nodes
     ? visibleRows(nodes, open).map((node) => {
         const time = <NodeTime node={node} pending={pending} />;
@@ -180,11 +170,11 @@ function Tree({
         <dl className={s.stats}>
           <div>
             <dt>Kernel calls</dt>
-            <dd>{member.leaves.toLocaleString("en-US")}</dd>
+            <dd>{slots.length.toLocaleString("en-US")}</dd>
           </div>
           <div>
             <dt>Kernel configs</dt>
-            <dd>{member.configs.toLocaleString("en-US")}</dd>
+            <dd>{configs.toLocaleString("en-US")}</dd>
           </div>
           {nodes && (
             <div>
@@ -200,7 +190,7 @@ function Tree({
           )}
           <div>
             <dt>GPUs per replica</dt>
-            <dd>{member.gpus_per_replica}</dd>
+            <dd>{tree.gpus_per_replica}</dd>
           </div>
         </dl>
         <BuiltWith arch={tree.arch} />

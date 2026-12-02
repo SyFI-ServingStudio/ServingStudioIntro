@@ -4,7 +4,7 @@ import { PageHero } from "../../components/PageHero";
 import { shortGpu } from "../kernels/kernelData";
 import { openInPage, pageHref, setQuery, useQuery } from "../../url";
 import { Tag, ToggleTag, tagColor } from "../kernels/Tag";
-import { archLabel, CONTRACTS, predictable } from "./modelData";
+import { archLabel, CONTRACTS } from "./modelData";
 import { simsForArch } from "./servingRun";
 import s from "./Models.module.css";
 
@@ -100,8 +100,9 @@ function CheckpointRow({ checkpoint, sims }) {
   // How many of its deployments have a serving run; unknown until loaded.
   const serving =
     sims && presets.filter((p) => simsForArch(sims, p.id).length).length;
-  const members = presets.flatMap((p) => p.members);
-  const ready = members.filter(predictable).length;
+  // Each preset counts its configurations and those that can be timed.
+  const configurations = presets.reduce((sum, p) => sum + p.configurations, 0);
+  const ready = presets.reduce((sum, p) => sum + (p.predictable ?? 0), 0);
   const gpus = [...new Set(presets.map((p) => p.gpu))];
   const body = (
     <>
@@ -140,11 +141,11 @@ function CheckpointRow({ checkpoint, sims }) {
             </span>
           </span>
         )}
-        {members.length > 0 && (
+        {configurations > 0 && (
           <span className={s.fact}>
             <span className={s.factName}>Configurations</span>
             <span className={s.factValue}>
-              <span className={s.figure}>{members.length}</span>
+              <span className={s.figure}>{configurations}</span>
               <span className={s.contract}>{ready} predictable</span>
             </span>
           </span>
