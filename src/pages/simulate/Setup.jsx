@@ -106,8 +106,9 @@ export function numberProblem(text, { whole = false, max = null } = {}) {
 }
 
 export function Setup({
-  catalog,
-  checkpoint,
+  deployments,
+  limits,
+  choices,
   preset,
   member,
   onPick,
@@ -123,24 +124,11 @@ export function Setup({
         className={`${detail.controls} ${s.group}`}
         aria-labelledby="deployment-title"
       >
-        <h2 id="deployment-title">Deployment</h2>
+        <h2 id="deployment-title">Serving</h2>
         <div className={models.picker}>
-          <Level label="Model" className={models.wrapLevel}>
-            {catalog.checkpoints.map((c) => (
-              <ToggleTag
-                key={c.checkpoint}
-                type="choice"
-                value={c.name}
-                pressed={c === checkpoint}
-                title={c.checkpoint}
-                onClick={() => onPick(c.presets[0].id, null)}
-              >
-                {c.name}
-              </ToggleTag>
-            ))}
-          </Level>
-          <Level label="Configuration" className={models.wrapLevel}>
-            {checkpoint.presets.map((p) => (
+          {deployments}
+          <Level label="Setup" className={models.wrapLevel}>
+            {choices.map((p) => (
               <ToggleTag
                 key={p.id}
                 type="choice"
@@ -185,7 +173,7 @@ export function Setup({
       <Traffic
         preset={preset}
         member={member}
-        limits={catalog.limits}
+        limits={limits}
         workloads={workloads}
         workload={workload}
         set={set}

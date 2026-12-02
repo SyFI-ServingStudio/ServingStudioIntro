@@ -19,13 +19,35 @@ import { StatusLine, UnmatchedNotice } from "./StatusParts";
 import { LivePredict } from "./LivePredict";
 import { MemberPicker } from "./MemberPicker";
 import { KvLayout } from "../../components/KvCache";
+import { SkillInstall } from "../../components/SkillInstall";
+import { ServingRun } from "../simulate/ServingRun";
+import { RUN_VIEW, runQuery } from "./servingRun";
 import detail from "../kernels/KernelDetail.module.css";
 import s from "./Models.module.css";
 
+/* The two ways to read a deployment: one iteration's cost tree and a batch
+   timed on it, or a whole serving workload run through it (`view=run`). */
+const MODES = [
+  {
+    id: "iteration",
+    label: "Single iteration",
+    note: "Cost tree, time one batch",
+    skill: "servingstudio-timing-predict",
+  },
+  {
+    id: RUN_VIEW,
+    label: "Serving run",
+    note: "TTFT, TPOT, throughput",
+    skill: "servingstudio-simulate",
+  },
+];
+
 /* One checkpoint: pick one of its public presets and a value per axis of the
-   preset, then read that member's cost tree and time a batch on it. */
+   preset, then read that member's cost tree and time a batch on it, or run a
+   serving workload through it. */
 export function ModelDetail({ catalog, checkpoint, preset }) {
-  useQuery();
+  const query = useQuery();
+  const mode = MODES.find((m) => m.id === query.view) ?? MODES[0];
   const title = checkpoint.name ?? checkpoint.checkpoint;
   useEffect(() => {
     document.title = `${title} | Models | ServingStudio`;
@@ -51,11 +73,37 @@ export function ModelDetail({ catalog, checkpoint, preset }) {
             {CONTRACTS[preset.contract] ?? preset.contract ?? "Does not build"}
           </Tag>
         </p>
+        <div className={s.mode}>
+          <div className={detail.viewSwitch} role="radiogroup" aria-label="View">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={m === mode}
+                onClick={() =>
+                  setQuery(
+                    { ...query, view: m.id === RUN_VIEW ? RUN_VIEW : undefined },
+                    { push: true },
+                  )
+                }
+              >
+                {m.label}
+                <span>{m.note}</span>
+              </button>
+            ))}
+          </div>
+          <SkillInstall skill={mode.skill} />
+        </div>
       </header>
 
-      <div className={`wrap ${s.detailBody}`}>
-        <Explorer catalog={catalog} checkpoint={checkpoint} preset={preset} />
-      </div>
+      {mode.id === RUN_VIEW ? (
+        <ServingRun models={catalog} checkpoint={checkpoint} preset={preset} />
+      ) : (
+        <div className={`wrap ${s.detailBody}`}>
+          <Explorer catalog={catalog} checkpoint={checkpoint} preset={preset} />
+        </div>
+      )}
     </div>
   );
 }
@@ -65,7 +113,9 @@ const memberFromUrl = (preset, url) => memberFromQuery(preset, url, predictable)
 function Explorer({ catalog, checkpoint, preset }) {
   const url = readQuery();
   const { member, unmatched } = memberFromUrl(preset, url);
-  const pick = (params, id = preset.id) => setQuery({ preset: id, ...params });
+  // The serving run's keys (servingRun.js) stay while the deployment does.
+  const pick = (params, id = preset.id) =>
+    setQuery({ preset: id, ...params, ...(id === preset.id ? runQuery(url) : {}) });
   const tree = useTree(preset.id, member);
   const kernels = useKernelCatalog();
   // Live predict's time per node of the tree, once it has costed a batch,

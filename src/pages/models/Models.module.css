@@ -144,6 +144,12 @@
 
 /* ---------- One arch ---------- */
 
+/* The view switch (Single iteration, Serving run) under the identity, and
+   the agent skill for the view picked. */
+.mode {
+  margin-top: 28px;
+}
+
 .detailBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

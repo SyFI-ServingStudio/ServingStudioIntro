@@ -11,6 +11,7 @@
    own fields; this file only arranges them. */
 
 import { code, join, plural, predictable, text } from "./markdown-text.mjs";
+import { RUN_VIEW, simsForArch } from "../src/pages/models/servingRun.js";
 
 // Requests in flight at once while reading the per-kind and per-tree routes.
 const DETAIL_CONCURRENCY = 6;
@@ -423,18 +424,20 @@ export function renderDeploymentPage({
     }
   }
 
-  const simulations = simulationPresets.filter((simulation) =>
-    Object.values(simulation.pools).some((pool) => pool.arch_preset === preset.id),
-  );
+  const simulations = simsForArch(simulationPresets, preset.id);
+  lines.push("", "## Serving runs", "");
   if (simulations.length)
     lines.push(
-      "",
-      "## Simulations that run it",
+      `The deployment's Serving run view (${links.page("models", { preset: preset.id, view: RUN_VIEW })}) runs a whole workload through it: \`POST ${links.apiPath}/simulate\` with one of these serving setups as its \`preset\`. The [Models page](${links.file("models.md")}) lists the workloads and upload formats a run takes.`,
       "",
       ...simulations.map(
         (simulation) =>
-          `- [${code(simulation.id)}](${links.page("simulate", { preset: simulation.id })}): ${simulation.deployment} deployment, ${plural(simulation.members.length, "configuration")}`,
+          `- [${code(simulation.id)}](${links.page("models", { preset: preset.id, view: RUN_VIEW, sim: simulation.id })}): ${simulation.deployment} deployment; ${join(Object.entries(simulation.pools).map(([role, pool]) => `${role} worker ${code(pool.worker)}`))}; ${plural(simulation.members.length, "configuration")}`,
       ),
+    );
+  else
+    lines.push(
+      "No serving setup runs this deployment yet, so it has no serving run. `POST /predict` times its iterations.",
     );
   lines.push(
     "",

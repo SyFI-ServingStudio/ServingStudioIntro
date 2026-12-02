@@ -4,15 +4,27 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/src/servingstudio-symbol.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      name="description"
-      content="Simulate an LLM serving deployment on recorded, generated or uploaded requests, and read the TTFT, TPOT, end-to-end latency and throughput it gives."
+    <meta name="robots" content="noindex" />
+    <title>Serving runs moved to Models | ServingStudio</title>
+    <link
+      rel="canonical"
+      href="https://servingstudio.cs.washington.edu/models.html"
     />
-    <meta name="theme-color" content="#0c0d0f" />
-    <title>Simulate | ServingStudio</title>
+    <!-- Serving runs are a view of each deployment on the Models page now.
+         An old link keeps its deployment, configuration and run: see
+         modelsQueryFromSimulate. -->
+    <script type="module">
+      import { modelsQueryFromSimulate } from "/src/pages/models/servingRun.js";
+      location.replace(
+        `models.html?${modelsQueryFromSimulate(location.search)}${location.hash}`,
+      );
+    </script>
+    <noscript><meta http-equiv="refresh" content="0; url=models.html" /></noscript>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <p>
+      Serving runs are on the <a href="models.html">Models page</a> now: open a
+      deployment and choose Serving run.
+    </p>
   </body>
 </html>

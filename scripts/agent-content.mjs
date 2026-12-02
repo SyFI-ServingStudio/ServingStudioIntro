@@ -3,13 +3,14 @@
    so its HTML alone says nothing. At build time this plugin writes
 
    - each page of PAGES as Markdown (`index.md`, `features.md`, …,
-     `models.md`, `kernels.md`, `simulate.md`), and the same text as HTML
+     `models.md`, `kernels.md`), and the same text as HTML
      inside the page's #root, with a `rel="alternate"` link to the Markdown
      (static-markup.mjs). A browser that runs scripts never shows that text:
      a `(scripting: enabled)` media query hides it, and React replaces
      #root's children on its first render anyway. The Overview, Features,
      Architecture and Blog text is the App itself, rendered at build time
-     (prerender-pages.mjs); the Models, Kernels and Simulate lists come from
+     (prerender-pages.mjs); the Models (with its serving runs) and Kernels
+     lists come from
      ServingStudio Sim's public API;
    - one page per kernel kind and per model deployment
      (agent-detail-pages.mjs), since `kernels.html?kind=…` is the list page's
@@ -52,6 +53,7 @@ import {
   shownMember,
 } from "./agent-detail-pages.mjs";
 import { htmlToMarkdown, prerenderPages } from "./prerender-pages.mjs";
+import { archOfSim, RUN_VIEW } from "../src/pages/models/servingRun.js";
 import { injectStaticContent } from "./static-markup.mjs";
 import {
   axesText,
@@ -81,34 +83,32 @@ const CATALOG_ROUTES = {
 };
 
 /* Each catalog page: its file, its PageHero title and description (copied
-   from ModelCatalog.jsx, KernelCatalog.jsx and Simulate.jsx), the skill its
-   hero links, and the Markdown body built from the catalogs. */
+   from ModelCatalog.jsx and KernelCatalog.jsx), the skills its views link,
+   and the Markdown body built from the catalogs. The Models page holds the
+   serving runs too: each deployment's Serving run view (once simulate.md). */
 const CATALOG_PAGES = [
   {
     id: "models",
     title: "Models",
     description:
-      "Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together, then time a batch of your own.",
-    skill: "servingstudio-timing-predict",
-    render: (catalogs, links) => modelsBody(catalogs, links),
+      "Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together and time a batch of your own, or run a whole serving workload through it.",
+    skills: ["servingstudio-timing-predict", "servingstudio-simulate"],
+    render: (catalogs, links) =>
+      `${modelsBody(catalogs, links)}\n\n${servingRunsBody(catalogs, links)}`,
   },
   {
     id: "kernels",
     title: "Kernel Library",
     description:
       "Explore measured GPU performance across the kernels, shapes, and backends that power LLM serving.",
-    skill: "servingstudio-kernel-performance",
+    skills: ["servingstudio-kernel-performance"],
     render: (catalogs, links) => kernelsBody(catalogs, links),
   },
-  {
-    id: "simulate",
-    title: "Simulate",
-    description:
-      "Send traffic to a deployment and read the latency and throughput its clients would see.",
-    skill: "servingstudio-simulate",
-    render: (catalogs, links) => simulateBody(catalogs, links),
-  },
 ];
+
+/* A deployment's Serving run view with one serving setup picked. */
+export const servingRunPage = (links, sim) =>
+  links.page("models", { preset: archOfSim(sim), view: RUN_VIEW, sim: sim.id });
 
 /* ---------- Reading the API ---------- */
 
@@ -137,7 +137,7 @@ export async function fetchCatalogs(apiBase, fetchImplementation = fetch) {
 
 function modelsBody({ models }, links) {
   const lines = [
-    `ServingStudio publishes ${plural(models.checkpoints.length, "model")}. Each is listed with its deployments (public presets): how the model is split over GPUs, the GPU, the parameters the preset sweeps, and how many of its configurations could be timed when this text was generated. On the interactive page, a deployment shows its cost tree and times a batch you give it (\`POST ${links.apiPath}/predict\`; one batch is also a link, \`GET ${links.apiPath}/predict\`, whose form each deployment's Markdown page gives). \`GET ${links.apiPath}/attention\` sizes one request's KV cache at a context length; each deployment's Markdown page has a ready link.`,
+    `ServingStudio publishes ${plural(models.checkpoints.length, "model")}. Each is listed with its deployments (public presets): how the model is split over GPUs, the GPU, the parameters the preset sweeps, and how many of its configurations could be timed when this text was generated. On the interactive page, a deployment shows its cost tree and times a batch you give it (\`POST ${links.apiPath}/predict\`; one batch is also a link, \`GET ${links.apiPath}/predict\`, whose form each deployment's Markdown page gives). \`GET ${links.apiPath}/attention\` sizes one request's KV cache at a context length; each deployment's Markdown page has a ready link. A deployment's Serving run view instead runs a whole workload through it; see "Serving runs" below.`,
   ];
   for (const checkpoint of models.checkpoints) {
     lines.push(
@@ -203,7 +203,7 @@ function kernelsBody({ kernels }, links) {
   return lines.join("\n");
 }
 
-function simulateBody({ models, simulationPresets, workloads }, links) {
+function servingRunsBody({ models, simulationPresets, workloads }, links) {
   const archNames = new Map(
     models.checkpoints.flatMap((checkpoint) =>
       checkpoint.presets.map((preset) => [
@@ -226,9 +226,11 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   );
   const limits = simulationPresets.limits;
   const lines = [
-    `A simulation replays a stream of requests through one deployment and reports time to first token (TTFT), time per output token (TPOT), end-to-end latency and throughput. ${plural(presets.length, "deployment")} can be simulated. Start one with \`POST ${links.apiPath}/simulate\` and read it from \`${links.apiPath}/simulations/{simulation_id}\`. At most ${limits.max_running} simulations run at once and ${limits.max_queued} wait; a run may use up to ${limits.max_requests.toLocaleString("en-US")} requests and is stopped after ${limits.timeout_s / 60} minutes.`,
+    "## Serving runs",
     "",
-    "## Deployments",
+    `A deployment's Serving run view replays a stream of requests through it and reports time to first token (TTFT), time per output token (TPOT), end-to-end latency and throughput. A serving setup (simulation preset) names the deployment each pool runs and how its workers schedule requests; ${plural(presets.length, "serving setup")} can be simulated. Start one with \`POST ${links.apiPath}/simulate\` and read it from \`${links.apiPath}/simulations/{simulation_id}\`. At most ${limits.max_running} simulations run at once and ${limits.max_queued} wait; a run may use up to ${limits.max_requests.toLocaleString("en-US")} requests and is stopped after ${limits.timeout_s / 60} minutes.`,
+    "",
+    "### Serving setups",
   ];
   let currentCheckpoint = null;
   for (const preset of presets) {
@@ -236,7 +238,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
       currentCheckpoint = preset.checkpoint;
       lines.push(
         "",
-        `### ${text(checkpointNames.get(preset.checkpoint) ?? preset.checkpoint)}`,
+        `#### ${text(checkpointNames.get(preset.checkpoint) ?? preset.checkpoint)}`,
         "",
       );
     }
@@ -258,13 +260,13 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
       captures.length ? `captures: ${join(captures)}` : null,
     ].filter(Boolean);
     lines.push(
-      `- [${code(preset.id)}](${links.page("simulate", { preset: preset.id })}): ${details.join("; ")}`,
+      `- [${code(preset.id)}](${servingRunPage(links, preset)}): ${details.join("; ")}`,
     );
   }
 
   lines.push(
     "",
-    "## Workloads",
+    "### Workloads",
     "",
     "A simulation's requests come from one of three sources:",
     "",
@@ -274,7 +276,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   for (const generator of workloads.sources.generated?.generators ?? []) {
     lines.push(
       "",
-      `### Generator ${code(generator.name)}`,
+      `#### Generator ${code(generator.name)}`,
       "",
       `${text(generator.about)}. Arguments:`,
       "",
@@ -288,7 +290,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   if (upload) {
     lines.push(
       "",
-      "### Upload formats",
+      "#### Upload formats",
       "",
       `An uploaded CSV may be up to ${Math.round(upload.max_bytes / 1024)} KiB and is kept for ${upload.keep_s / 3600} hours.`,
       "",
@@ -316,7 +318,7 @@ export function renderCatalogPage(page, catalogs, links) {
     "",
     page.description,
     "",
-    `Interactive page: ${links.page(page.id)}. The page reads its lists from ServingStudio Sim's public API at ${links.api} (OpenAPI: ${links.api}/openapi.json). An agent can use it through the [${page.skill}](${links.skill(page.skill)}) skill.`,
+    `Interactive page: ${links.page(page.id)}. The page reads its lists from ServingStudio Sim's public API at ${links.api} (OpenAPI: ${links.api}/openapi.json). An agent can use it through the ${page.skills.map((skill) => `[${skill}](${links.skill(skill)})`).join(" and ")} ${page.skills.length === 1 ? "skill" : "skills"}.`,
   ];
   const body = catalogs
     ? [
@@ -433,7 +435,7 @@ export function renderLlmsText({
     "",
     "## Pages",
     "",
-    `Each page has a Markdown version, linked here.${catalogs ? ` The Models, Kernels and Simulate pages, and one page per kernel kind and per model deployment, were generated from the API at build time (Sim commit ${catalogs.health.sim_commit}).` : ""}`,
+    `Each page has a Markdown version, linked here.${catalogs ? ` The Models and Kernels pages, and one page per kernel kind and per model deployment, were generated from the API at build time (Sim commit ${catalogs.health.sim_commit}).` : ""}`,
     "",
     ...pages.map(
       (page) => `- [${page.name}](${page.markdown}): ${page.description}`,

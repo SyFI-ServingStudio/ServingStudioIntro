@@ -206,7 +206,7 @@ const page = (id) => ({
   id,
   title: id,
   description: `The ${id} page.`,
-  skill: "servingstudio-simulate",
+  skills: ["servingstudio-timing-predict", "servingstudio-simulate"],
   render: () => "",
 });
 
@@ -218,7 +218,6 @@ test("only the catalog pages get static text; without catalogs it says why", asy
     pages: [
       { id: "models", name: "Models", file: "models.html" },
       { id: "kernels", name: "Kernels", file: "kernels.html" },
-      { id: "simulate", name: "Simulate", file: "simulate.html" },
     ],
   });
   plugin.configResolved({ base: "/", root });
@@ -231,7 +230,7 @@ test("only the catalog pages get static text; without catalogs it says why", asy
   assert.equal(render("index.html"), html);
 });
 
-test("renderCatalogPage writes models, kernels and simulations", () => {
+test("renderCatalogPage writes a page and names every skill it links", () => {
   const models = renderCatalogPage(
     { ...page("models"), render: (data) => data.models.checkpoints[0].name },
     catalogs,
@@ -242,7 +241,7 @@ test("renderCatalogPage writes models, kernels and simulations", () => {
   assert.match(models, /Llama 3\.1 8B/);
   assert.match(
     models,
-    /\[servingstudio-simulate\]\(https:\/\/example\.org\/skills/,
+    /through the \[servingstudio-timing-predict\]\(https:\/\/example\.org\/skills\/servingstudio-timing-predict\.md\) and \[servingstudio-simulate\]\(https:\/\/example\.org\/skills\/servingstudio-simulate\.md\) skills\./,
   );
 
   const missing = renderCatalogPage(page("models"), null, links);
@@ -257,7 +256,6 @@ test("the real page bodies name every entry", async () => {
     pages: [
       { id: "models", name: "Models", file: "models.html" },
       { id: "kernels", name: "Kernels", file: "kernels.html" },
-      { id: "simulate", name: "Simulate", file: "simulate.html" },
     ],
     fetchCatalogs: async () => catalogs,
     simDir: fakeSim(),
@@ -283,12 +281,19 @@ test("the real page bodies name every entry", async () => {
     /## Communication\n\n- \[All-reduce\]\(https:\/\/example\.org\/kernels\.html\?kind=all_reduce\) \(`all_reduce`\): Sum one buffer .*backends: `nccl`; GPUs: NVIDIA H200; 57 measured rows\./,
   );
   assert.doesNotMatch(emitted["kernels.md"], /## GEMM/);
+  // The serving runs, once simulate.md, are the Models page's second part.
+  assert.equal(emitted["simulate.md"], undefined);
+  assert.match(emitted["models.md"], /\n## Serving runs\n\n.*`POST \/api\/public\/v1\/simulate`/);
   assert.match(
-    emitted["simulate.md"],
+    emitted["models.md"],
+    /- \[`Llama-3\.1-8B\/llama3_dense_tp_barebone`\]\(https:\/\/example\.org\/models\.html\?preset=Llama-3\.1-8B%2Fllama3_dense_tp&view=run&sim=Llama-3\.1-8B%2Fllama3_dense_tp_barebone\): unified deployment; /,
+  );
+  assert.match(
+    emitted["models.md"],
     /main: \[TP\]\(https:\/\/example\.org\/models\/Llama-3\.1-8B\/llama3_dense_tp\.md\) on NVIDIA H200, worker `barebone`; sweeps `replicas` 1, 2; 2 configurations; captures: `c32_long` \(64 requests, mean 1,856 prompt and 192 output tokens\)/,
   );
   assert.match(
-    emitted["simulate.md"],
+    emitted["models.md"],
     /- `seed` \(default `0`\): Seed for every draw/,
   );
   assert.match(emitted["llms.txt"], /^# ServingStudio\n\n> /);
@@ -331,7 +336,10 @@ test("the real page bodies name every entry", async () => {
     deployment,
     /\| `unified\.attn_block\.qkv_proj` \| \[single_gemm\]\(https:\/\/example\.org\/kernels\/single_gemm\.md\) \| `torch` \|/,
   );
-  assert.match(deployment, /llama3_dense_tp_barebone/);
+  assert.match(
+    deployment,
+    /## Serving runs\n\n.*\n\n- \[`Llama-3\.1-8B\/llama3_dense_tp_barebone`\]\(https:\/\/example\.org\/models\.html\?preset=Llama-3\.1-8B%2Fllama3_dense_tp&view=run&sim=Llama-3\.1-8B%2Fllama3_dense_tp_barebone\): unified deployment; main worker `barebone`; 2 configurations/,
+  );
   assert.match(deployment, /One batch is also a link: `GET https:\/\/example\.org\/api\/public\/v1\/predict`/);
   assert.match(emitted["llms.txt"], /`GET \/predict` times one batch given in the query string/);
   assert.match(emitted["llms.txt"], /`GET \/attention` sizes one request's KV cache/);
@@ -481,7 +489,6 @@ test("the plugin stops a build without skills unless allowed", async () => {
     pages: [
       { id: "models", name: "Models", file: "models.html" },
       { id: "kernels", name: "Kernels", file: "kernels.html" },
-      { id: "simulate", name: "Simulate", file: "simulate.html" },
     ],
     fetchCatalogs: async () => catalogs,
     log: quiet,
