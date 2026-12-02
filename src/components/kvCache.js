@@ -20,7 +20,14 @@
    own bytes stored once: each part's placement on the partition's GPUs
    (sharded or replicated), each part's bytes in the three sizes, and the
    request's replication and amplification. These are the simulator's
-   numbers, shown as they come. */
+   numbers, shown as they come.
+
+   Each part also says how its bytes are stored (`precision`, with a label
+   such as "fp8 e4m3 + fp32 scale per 128") and which model keeps it
+   (`model`: the target, a speculative draft, or both when an MTP draft
+   layer is paged with the target's layers). A draft whose engine keeps its
+   KV in a pool of its own lists it under `layout.separate_pool_parts`: shown
+   beside the cache, never added to it. */
 
 /* Binary units to three significant figures, as the simulator prints them. */
 export function bytesText(bytes) {
@@ -90,11 +97,25 @@ export function growthText(growth) {
   }
 }
 
+/* How a part's bytes are stored, as the API labels it. */
+export const precisionText = (part) => part.precision?.label ?? null;
+
+/* Which model keeps a part, when it is not the target alone. */
+export function modelText(part) {
+  if (part.model === "draft") return "draft";
+  if (part.model === "target_and_draft") return "target + draft";
+  return null;
+}
+
+/* Parts kept in a pool of their own, outside this cache: a draft's. */
+export const separateParts = (kv) => kv.layout.separate_pool_parts ?? [];
+
 /* The layout as table rows, per GPU: what each part is, how it grows, its
-   own bytes, what vLLM allocates on top of them, and how it sits on the
-   partition's GPUs (null without placement). */
+   own bytes, how they are stored, what vLLM allocates on top of them, and
+   how it sits on the partition's GPUs (null without placement). The parts
+   in a pool of their own come last, marked `separate`. */
 export function layoutRows(kv) {
-  return kv.layout.parts.map((part) => {
+  const row = (part, separate) => {
     const { grows, per } = growthText(part.growth);
     const extra = [];
     if (part.padded_bytes_per_entry != null)
@@ -105,11 +126,18 @@ export function layoutRows(kv) {
       kind: part.growth.kind,
       grows,
       bytes: `${bytesText(part.per_gpu_bytes_per_entry)} ${per}`,
+      precision: precisionText(part),
+      model: modelText(part),
       overhead: extra.join(", "),
       reusable: part.prefix_reusable,
       placement: placementText(part.placement),
+      separate,
     };
-  });
+  };
+  return [
+    ...kv.layout.parts.map((part) => row(part, false)),
+    ...separateParts(kv).map((part) => row(part, true)),
+  ];
 }
 
 /* The engine's own terms, when it declares any. */
@@ -140,7 +168,7 @@ const plus = (a, b) => ({
 
 /* Whether the API gives every part's three sizes. */
 export const hasSizes = (kv) =>
-  kv.layout.parts.every(
+  [...kv.layout.parts, ...separateParts(kv)].every(
     (part) =>
       part.one_copy_bytes_per_entry != null && part.per_gpu_bytes_per_entry != null,
   );
@@ -150,31 +178,34 @@ export const hasSizes = (kv) =>
    what each token of context adds in the parts that grow with it, the
    windowed parts when full, the state each request keeps, and one decoding
    request of `tokens` context part by part. A kind the layout lacks is null.
-   A row's `share` is of the request on one GPU. */
+   A row's `share` is of the request on one GPU. The parts in a pool of
+   their own come as `separate` rows, sized alike but left out of every
+   total. */
 export function layoutSizes(kv, tokens) {
   let token = null;
   let window = null;
   let request = null;
-  const rows = kv.layout.parts.map((part) => {
+  const row = (part, counted) => {
     const growth = part.growth;
     let entries;
     let holds;
     if (growth.kind === "per_token") {
-      token = plus(token ?? ZERO, sized(part, 1 / growth.tokens_per_entry));
+      if (counted)
+        token = plus(token ?? ZERO, sized(part, 1 / growth.tokens_per_entry));
       entries = Math.ceil(tokens / growth.tokens_per_entry);
       holds =
         growth.tokens_per_entry > 1
           ? `${whole(tokens)} tokens, ${whole(entries)} entries`
           : `${whole(tokens)} tokens`;
     } else if (growth.kind === "sliding_window") {
-      window = plus(window ?? ZERO, sized(part, growth.window_tokens));
+      if (counted) window = plus(window ?? ZERO, sized(part, growth.window_tokens));
       entries = Math.min(tokens, growth.window_tokens);
       holds =
         tokens > growth.window_tokens
           ? `${whole(entries)} tokens, a full window`
           : `${whole(entries)} tokens`;
     } else {
-      request = plus(request ?? ZERO, sized(part, 1));
+      if (counted) request = plus(request ?? ZERO, sized(part, 1));
       entries = 1;
       holds = "1 state";
     }
@@ -186,19 +217,23 @@ export function layoutSizes(kv, tokens) {
       entry: sized(part, 1),
       placement: part.placement,
       reusable: part.prefix_reusable,
+      precision: precisionText(part),
+      model: modelText(part),
       ...sized(part, entries),
     };
-  });
+  };
+  const rows = kv.layout.parts.map((part) => row(part, true));
   const total = rows.reduce(plus, ZERO);
   return {
     token,
     window,
     request,
     total,
-    rows: rows.map((row) => ({
-      ...row,
-      share: total.gpu > 0 ? row.gpu / total.gpu : 0,
+    rows: rows.map((counted) => ({
+      ...counted,
+      share: total.gpu > 0 ? counted.gpu / total.gpu : 0,
     })),
+    separate: separateParts(kv).map((part) => row(part, false)),
   };
 }
 
