@@ -59,7 +59,12 @@ const catalogs = {
             gpu: "NVIDIA H200",
             axes: [{ name: "tp_size", values: [1, 2] }],
             members: [
-              { params: { tp_size: 1 }, error: null, missing: {} },
+              {
+                params: { tp_size: 1 },
+                error: null,
+                missing: {},
+                predict: { selector: "iter", groups: 1, max_model_len: 131072 },
+              },
               { params: { tp_size: 2 }, error: null, missing: { grouped_gemm: 3 } },
             ],
           },
@@ -331,13 +336,32 @@ test("the real page bodies name every entry", async () => {
   assert.match(emitted["llms.txt"], /`GET \/predict` times one batch given in the query string/);
   assert.match(emitted["llms.txt"], /`GET \/attention` sizes one request's KV cache/);
   assert.match(emitted["llms.txt"], /A chat assistant's web browsing often cannot call it/);
+  // Ready GET links come first; the kernel kinds are one line, not a list.
   assert.match(
     emitted["llms.txt"],
-    /## Kernel kinds\n\n- \[All-reduce \(all_reduce\)\]\(https:\/\/example\.org\/kernels\/all_reduce\.md\)/,
+    /## Start here\n\n.*\n\n- \[Time one batch\]\(https:\/\/example\.org\/api\/public\/v1\/predict\?preset=Llama-3\.1-8B\/llama3_dense_tp&tp_size=1&decode_count=8&average_decode_length=4096\)/,
   );
   assert.match(
     emitted["llms.txt"],
-    /## Model deployments\n\n- \[Llama 3\.1 8B: TP\]/,
+    /- \[Size one request's KV cache\]\(https:\/\/example\.org\/api\/public\/v1\/attention\?preset=Llama-3\.1-8B\/llama3_dense_tp&tp_size=1&tokens=8192\)/,
+  );
+  assert.ok(
+    emitted["llms.txt"].indexOf("## Start here") <
+      emitted["llms.txt"].indexOf("## Pages"),
+  );
+  assert.match(
+    emitted["llms.txt"],
+    /## Kernel kinds\n\nThe \d+ kernel kinds, each with its own page, are listed on the \[Kernels page\]\(https:\/\/example\.org\/kernels\.md\)\.\n/,
+  );
+  assert.doesNotMatch(emitted["llms.txt"], /- \[All-reduce \(all_reduce\)\]/);
+  assert.match(
+    emitted["llms.txt"],
+    /## Model deployments\n\n.*\n\n- \[Llama 3\.1 8B: TP\]/,
+  );
+  // Every page's text opens with the pointer to llms.txt.
+  assert.match(
+    emitted["models.md"],
+    /^> For AI agents: \[llms\.txt\]\(https:\/\/example\.org\/llms\.txt\)/,
   );
   assert.match(emitted["llms.txt"], /introducing-servingstudio\/index\.md\)/);
   assert.ok(emitted["blog/introducing-servingstudio/index.md"]);
@@ -480,6 +504,26 @@ test("the plugin stops a build without skills unless allowed", async () => {
   assert.deepEqual(
     Object.keys(emitted).filter((name) => name.startsWith("skills/")),
     [],
+  );
+});
+
+test("llms.txt's kernel link reads RMSNorm rows at one hidden size", async () => {
+  const { quickStart } = await import("./agent-content.mjs");
+  const start = quickStart(
+    {
+      models: { checkpoints: [] },
+      kernels: {
+        kernels: [
+          { kind: "rms_norm", coverage: [{ gpu: "NVIDIA B200", backend: "flashinfer" }] },
+        ],
+      },
+    },
+    "https://example.org/api/public/v1",
+  );
+  assert.equal(start.deployment, null);
+  assert.equal(
+    start.rows.url,
+    "https://example.org/api/public/v1/kernels/rms_norm/rows?gpu=NVIDIA%20B200&hidden=4096&format=csv",
   );
 });
 
