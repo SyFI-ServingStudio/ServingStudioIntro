@@ -406,7 +406,7 @@ export function renderLlmsText({
       );
       if (deployment.attention)
         lines.push(
-          `- [Size one request's KV cache](${deployment.attention}): the bytes one request of 8,192 tokens holds in the KV cache on the same deployment, stored once, per GPU and over the partition (JSON).`,
+          `- [Size one request's KV cache](${deployment.attention}): the bytes one request of 8,192 tokens holds in the KV cache on the same deployment, stored once, per GPU and over the partition, with each part's precision (JSON).`,
         );
     }
     if (rows)
@@ -429,7 +429,7 @@ export function renderLlmsText({
     "- `GET /predict` times one batch given in the query string.",
     "- `POST /predict` times up to 64 batches at once, or analyzes them.",
     "- `POST /simulate` starts a serving run of a published simulation preset on a workload; `GET /simulations/{id}` returns its status (queued, running, done) and, once it finishes, its results. `GET /simulations/presets` lists the presets and `GET /workloads` the workloads.",
-    "- `GET /attention` sizes one request's KV cache at a context length (`tokens`).",
+    "- `GET /attention` sizes one request's KV cache at a context length (`tokens`), part by part. Each part gives its precision (`precision.label`, such as `fp8 e4m3`) and whether the target or the draft model keeps it (`model`).",
     "- `GET /kernels/{kind}/rows` returns one kernel kind's measured rows. Filter by any column, such as `?gpu=NVIDIA%20B200`, and add `format=csv` for CSV.",
     "- `GET /health`, `/models` and `/kernels` list what the API serves.",
     "",
