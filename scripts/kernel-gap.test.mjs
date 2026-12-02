@@ -74,12 +74,19 @@ const tree = {
 };
 
 test("rows sum each call site's predicted and limit time, largest gap first", () => {
-  const gaps = gapRows([{ section: "iter", nodes, limits }], tree, {
+  const gaps = gapRows([{ section: "iter", layer: -1, nodes, limits }], tree, {
     reference: "hardware_ms",
     batch: "locked",
   });
-  assert.equal(gaps.ms, 31);
-  assert.equal(gaps.limitMs, 0.5 * 4 + 0.25 * 4 + 0.5 * 12 + 0.25);
+  assert.deepEqual(gaps.blocks, [
+    {
+      section: "iter",
+      layer: -1,
+      ms: 31,
+      limitMs: 0.5 * 4 + 0.25 * 4 + 0.5 * 12 + 0.25,
+    },
+  ]);
+  assert.ok(gaps.rows.every((row) => row.block === null));
   assert.deepEqual(
     gaps.rows.map((row) => [row.name, row.ms, row.limitMs, row.gapMs, row.bound]),
     [
@@ -99,5 +106,33 @@ test("an answer without limits gives no rows", () => {
       batch: "locked",
     }),
     null,
+  );
+});
+
+test("layer-wise blocks are listed apart, not added up", () => {
+  const ffnTree = { sections: [{ ...tree.sections[0], section: "ffn" }] };
+  const gaps = gapRows(
+    [
+      { section: "ffn", layer: 3, nodes, limits },
+      { section: "ffn", layer: 61, nodes, limits },
+    ],
+    ffnTree,
+    { reference: "hardware_ms", batch: "locked" },
+  );
+  assert.deepEqual(
+    gaps.blocks.map((block) => [block.section, block.layer, block.ms]),
+    [
+      ["ffn", 3, 31],
+      ["ffn", 61, 31],
+    ],
+  );
+  // One row per block and call site; the same slot in two blocks stays two rows.
+  assert.equal(gaps.rows.length, 8);
+  assert.deepEqual(
+    gaps.rows.filter((row) => row.name === "m.c").map((row) => [row.block, row.ms]),
+    [
+      [0, 18],
+      [1, 18],
+    ],
   );
 });

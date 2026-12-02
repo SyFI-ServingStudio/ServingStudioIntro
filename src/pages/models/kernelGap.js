@@ -69,27 +69,36 @@ export function leafWeights(nodes) {
 
 /* One row per call site (slot name), largest gap first: predicted ms, limit
    ms, their kernel kind, and the bound of the call that takes most of the
-   time. `sections` is the answer's case sections; `tree` the member's tree
-   (slot names and kinds). Null when the answer has no limits. */
+   time; and per answer section (`blocks`: section, layer, predicted and
+   limit ms). `sections` is the answer's case sections; `tree` the member's
+   tree (slot names and kinds). Null when the answer has no limits. Several
+   sections are layer-wise blocks, each one block's time: like Live predict,
+   list them, do not add them up; each row then is one block's call site and
+   names its block (`block`, an index into `blocks`). */
 export function gapRows(sections, tree, { reference, batch }) {
   if (!sections?.length || sections.some((section) => !section.limits)) return null;
   const slotsBySection = new Map(tree.sections.map((s) => [s.section, s.slots]));
   const rows = new Map();
-  let predicted = 0;
-  let limit = 0;
+  const blocks = [];
+  const listed = sections.length > 1;
   for (const section of sections) {
     const slots = slotsBySection.get(section.section);
     const mode = section.limits[batch];
     if (!slots || !mode) return null;
+    const time = { section: section.section, layer: section.layer, ms: 0, limitMs: 0 };
+    blocks.push(time);
     for (const [index, weight] of leafWeights(section.nodes)) {
       const slot = section.nodes[index].slot;
       const ms = section.limits.ms[slot] * weight;
       const limitMs = mode[reference][slot] * weight;
-      predicted += ms;
-      limit += limitMs;
+      time.ms += ms;
+      time.limitMs += limitMs;
       const name = slots[slot].name;
-      const row = rows.get(name) ?? {
+      const block = listed ? blocks.length - 1 : null;
+      const key = `${block}:${name}`;
+      const row = rows.get(key) ?? {
         name,
+        block,
         kind: slots[slot].kernel,
         ms: 0,
         limitMs: 0,
@@ -102,7 +111,7 @@ export function gapRows(sections, tree, { reference, batch }) {
         row.bound = mode.bound[slot];
         row.boundMs = ms;
       }
-      rows.set(name, row);
+      rows.set(key, row);
     }
   }
   const list = [...rows.values()]
@@ -113,5 +122,5 @@ export function gapRows(sections, tree, { reference, batch }) {
       times: row.limitMs > 0 ? row.ms / row.limitMs : null,
     }))
     .sort((a, b) => b.gapMs - a.gapMs);
-  return { rows: list, ms: predicted, limitMs: limit };
+  return { rows: list, blocks };
 }

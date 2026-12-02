@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { BATCHES, BOUNDS, REFERENCES, gapRows } from "./kernelGap";
-import { formatMs, kernelLink } from "./modelData";
+import { formatMs, kernelLink, sectionName } from "./modelData";
 import { Pending, breakable } from "./TreeParts";
 import detail from "../kernels/KernelDetail.module.css";
 import s from "./Models.module.css";
@@ -12,6 +12,12 @@ const PLACEHOLDERS = 8;
 
 const timesText = (times) =>
   times == null ? "—" : `${times >= 10 ? times.toFixed(0) : times.toFixed(1)}×`;
+
+// Sections whose one time is the whole iteration.
+const ITERATION = new Set(["iter", "speculative_iter"]);
+
+const blockName = (block) =>
+  `${sectionName(block.section)}${block.layer >= 0 ? ` layer ${block.layer}` : ""}`;
 
 /* By kernel gap: how far each kernel call site of the batch Live predict last
    timed is from the time its work takes at a limit (kernelGap.js), from the
@@ -78,16 +84,11 @@ export function KernelGap({ tree, kernels, kinds, sections, pending }) {
   );
   return (
     <>
-      <p className={s.gapHeadline}>
-        Whole iteration:{" "}
-        <strong>
-          {timesText(gaps.limitMs > 0 ? gaps.ms / gaps.limitMs : null)} the{" "}
-          {referenceName.toLowerCase()} limit
-        </strong>{" "}
-        ({formatMs(gaps.ms)} ms predicted, {formatMs(gaps.limitMs)} ms at the limit
-        {batch === "unlocked" ? ", each kernel at its best batch" : ""}).{" "}
-        <GapHint />
-      </p>
+      <GapHeadline
+        blocks={gaps.blocks}
+        referenceName={referenceName}
+        best={batch === "unlocked"}
+      />
       {controls}
       {rows.length === 0 ? (
         <p role="status" className={s.predictQuiet}>
@@ -104,13 +105,14 @@ export function KernelGap({ tree, kernels, kinds, sections, pending }) {
           </li>
           {shown.map((row, index) => (
             <GapRow
-              key={row.name}
+              key={`${row.block}:${row.name}`}
               rank={index + 1}
               row={row}
               top={top}
               slot={slots.get(row.name)}
               kernel={kernels.get(row.kind)}
               fused={kinds?.kinds?.[row.kind]?.fuses_communication === true}
+              block={row.block == null ? null : blockName(gaps.blocks[row.block])}
               tree={tree}
             />
           ))}
@@ -128,6 +130,46 @@ export function KernelGap({ tree, kernels, kinds, sections, pending }) {
         </button>
       )}
     </>
+  );
+}
+
+/* One section is one time: the whole iteration (or the one block timed).
+   Several sections are layer-wise blocks, each one block's time; as Live
+   predict does, they are listed, not added up. */
+function GapHeadline({ blocks, referenceName, best }) {
+  const vs = (block) => (
+    <>
+      <strong>
+        {timesText(block.limitMs > 0 ? block.ms / block.limitMs : null)} the{" "}
+        {referenceName.toLowerCase()} limit
+      </strong>{" "}
+      ({formatMs(block.ms)} ms predicted, {formatMs(block.limitMs)} ms at the limit
+      {best ? ", each kernel at its best batch" : ""})
+    </>
+  );
+  if (blocks.length === 1) {
+    const [block] = blocks;
+    return (
+      <p className={s.gapHeadline}>
+        {ITERATION.has(block.section) ? "Whole iteration" : blockName(block)}:{" "}
+        {vs(block)}. <GapHint />
+      </p>
+    );
+  }
+  return (
+    <div className={s.gapHeadline}>
+      <p>
+        Listed blocks, each timed once and not added up: a middle layer stands
+        for every layer but the last. <GapHint />
+      </p>
+      <ul>
+        {blocks.map((block) => (
+          <li key={`${block.section}:${block.layer}`}>
+            {blockName(block)}: {vs(block)}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -153,7 +195,7 @@ function Segmented({ label, options, value, onPick }) {
   );
 }
 
-function GapRow({ rank, row, top, slot, kernel, fused, tree }) {
+function GapRow({ rank, row, top, slot, kernel, fused, block, tree }) {
   const href = slot && kernelLink(kernel, slot, tree);
   const title = kernel?.title ?? row.kind;
   return (
@@ -162,6 +204,7 @@ function GapRow({ rank, row, top, slot, kernel, fused, tree }) {
       <span className={s.shareName}>
         <strong>{breakable(row.name)}</strong>
         <span className={s.gapTags}>
+          {block && <span className={s.kernelPlain}>{block}</span>}
           {href ? (
             <a className={s.kernelLink} href={href}>
               {title}
