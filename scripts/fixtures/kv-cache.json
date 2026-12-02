@@ -4,46 +4,74 @@
     "gpu_name": "NVIDIA H200",
     "attention_shards": 1,
     "layout": {
-      "parts": [
-        {
-          "name": "mla",
-          "growth": {
-            "kind": "per_token",
-            "tokens_per_entry": 1
-          },
-          "bytes_per_entry": 89856,
-          "one_copy_bytes_per_entry": 89856,
-          "per_gpu_bytes_per_entry": 89856.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
-          "placement": {
-            "shards": 1,
-            "replicas": 1
-          }
-        },
-        {
-          "name": "indexer",
-          "growth": {
-            "kind": "per_token",
-            "tokens_per_entry": 1
-          },
-          "bytes_per_entry": 2772,
-          "one_copy_bytes_per_entry": 2772,
-          "per_gpu_bytes_per_entry": 2772.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
-          "placement": {
-            "shards": 1,
-            "replicas": 1
-          }
-        }
-      ],
       "engine": {
         "block_tokens": null,
         "fixed_device_bytes": 0
-      }
+      },
+      "parts": [
+        {
+          "bytes_per_entry": 89856,
+          "growth": {
+            "kind": "per_token",
+            "tokens_per_entry": 1
+          },
+          "model": "target",
+          "name": "mla",
+          "one_copy_bytes_per_entry": 89856,
+          "per_gpu_bytes_per_entry": 89856.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 1
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        },
+        {
+          "bytes_per_entry": 2772,
+          "growth": {
+            "kind": "per_token",
+            "tokens_per_entry": 1
+          },
+          "model": "target",
+          "name": "indexer",
+          "one_copy_bytes_per_entry": 2772,
+          "per_gpu_bytes_per_entry": 2772.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 1
+          },
+          "precision": {
+            "label": "fp8 e4m3 + fp32 scale per 128",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3",
+                "scale": {
+                  "dtype": "fp32",
+                  "per_values": 128
+                }
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        }
+      ]
     },
     "options": {
       "kv_overhead": "vllm",
@@ -114,46 +142,74 @@
     "gpu_name": "NVIDIA B200",
     "attention_shards": 1,
     "layout": {
-      "parts": [
-        {
-          "name": "mla",
-          "growth": {
-            "kind": "per_token",
-            "tokens_per_entry": 1
-          },
-          "bytes_per_entry": 44928,
-          "one_copy_bytes_per_entry": 44928,
-          "per_gpu_bytes_per_entry": 44928.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
-          "placement": {
-            "shards": 1,
-            "replicas": 1
-          }
-        },
-        {
-          "name": "indexer",
-          "growth": {
-            "kind": "per_token",
-            "tokens_per_entry": 1
-          },
-          "bytes_per_entry": 2772,
-          "one_copy_bytes_per_entry": 2772,
-          "per_gpu_bytes_per_entry": 2772.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
-          "placement": {
-            "shards": 1,
-            "replicas": 1
-          }
-        }
-      ],
       "engine": {
         "block_tokens": null,
         "fixed_device_bytes": 0
-      }
+      },
+      "parts": [
+        {
+          "bytes_per_entry": 44928,
+          "growth": {
+            "kind": "per_token",
+            "tokens_per_entry": 1
+          },
+          "model": "target",
+          "name": "mla",
+          "one_copy_bytes_per_entry": 44928,
+          "per_gpu_bytes_per_entry": 44928.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 1
+          },
+          "precision": {
+            "label": "fp8 e4m3",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        },
+        {
+          "bytes_per_entry": 2772,
+          "growth": {
+            "kind": "per_token",
+            "tokens_per_entry": 1
+          },
+          "model": "target",
+          "name": "indexer",
+          "one_copy_bytes_per_entry": 2772,
+          "per_gpu_bytes_per_entry": 2772.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 1
+          },
+          "precision": {
+            "label": "fp8 e4m3 + fp32 scale per 128",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3",
+                "scale": {
+                  "dtype": "fp32",
+                  "per_values": 128
+                }
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        }
+      ]
     },
     "options": {
       "kv_overhead": "vllm",
@@ -224,78 +280,135 @@
     "gpu_name": "NVIDIA B200",
     "attention_shards": 4,
     "layout": {
+      "engine": {
+        "block_tokens": 2176,
+        "fixed_device_bytes": 52180480
+      },
       "parts": [
         {
-          "name": "mla",
+          "bytes_per_entry": 22528,
           "growth": {
             "kind": "per_token",
             "tokens_per_entry": 1
           },
-          "bytes_per_entry": 22528,
+          "model": "target",
+          "name": "mla",
           "one_copy_bytes_per_entry": 5632,
           "per_gpu_bytes_per_entry": 5632.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
           "placement": {
-            "shards": 1,
-            "replicas": 4
+            "replicas": 4,
+            "shards": 1
+          },
+          "precision": {
+            "label": "fp8 e4m3",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         },
         {
-          "name": "indexer",
+          "bytes_per_entry": 5808,
           "growth": {
             "kind": "per_token",
             "tokens_per_entry": 4
           },
-          "bytes_per_entry": 5808,
+          "model": "target",
+          "name": "indexer",
           "one_copy_bytes_per_entry": 1452,
           "per_gpu_bytes_per_entry": 1452.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
           "placement": {
-            "shards": 1,
-            "replicas": 4
+            "replicas": 4,
+            "shards": 1
+          },
+          "precision": {
+            "label": "fp8 e4m3 + fp32 scale per 128",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3",
+                "scale": {
+                  "dtype": "fp32",
+                  "per_values": 128
+                }
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         },
         {
-          "name": "kda",
+          "bytes_per_entry": 147619840,
           "growth": {
             "kind": "per_request"
           },
-          "bytes_per_entry": 147619840,
+          "model": "target",
+          "name": "kda",
           "one_copy_bytes_per_entry": 147619840,
           "per_gpu_bytes_per_entry": 36904960.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": 208721920,
-          "copies": null,
           "placement": {
-            "shards": 4,
-            "replicas": 1
+            "replicas": 1,
+            "shards": 4
+          },
+          "precision": {
+            "label": "ssm state fp32, conv window bf16",
+            "tensors": [
+              {
+                "dtype": "fp32",
+                "holds": "ssm state"
+              },
+              {
+                "dtype": "bf16",
+                "holds": "conv window"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": 208721920,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         },
         {
-          "name": "kpool_tail",
+          "bytes_per_entry": 90112,
           "growth": {
             "kind": "per_request"
           },
-          "bytes_per_entry": 90112,
+          "model": "target",
+          "name": "kpool_tail",
           "one_copy_bytes_per_entry": 22528,
           "per_gpu_bytes_per_entry": 22528.0,
-          "prefix_reusable": false,
-          "padded_bytes_per_entry": 52180480,
-          "copies": null,
           "placement": {
-            "shards": 1,
-            "replicas": 4
+            "replicas": 4,
+            "shards": 1
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": false,
+          "overhead": {
+            "padded_bytes_per_entry": 52180480,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         }
-      ],
-      "engine": {
-        "block_tokens": 2176,
-        "fixed_device_bytes": 52180480
-      }
+      ]
     },
     "options": {
       "kv_overhead": "vllm",
@@ -396,63 +509,99 @@
     "gpu_name": "NVIDIA B200",
     "attention_shards": 8,
     "layout": {
+      "engine": {
+        "block_tokens": null,
+        "fixed_device_bytes": 0
+      },
       "parts": [
         {
-          "name": "global_attn",
+          "bytes_per_entry": 45056,
           "growth": {
             "kind": "per_token",
             "tokens_per_entry": 1
           },
-          "bytes_per_entry": 45056,
+          "model": "target",
+          "name": "global_attn",
           "one_copy_bytes_per_entry": 45056,
           "per_gpu_bytes_per_entry": 5632.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
           "placement": {
-            "shards": 8,
-            "replicas": 1
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         },
         {
-          "name": "swa_attn",
+          "bytes_per_entry": 450560,
           "growth": {
             "kind": "sliding_window",
             "window_tokens": 512
           },
-          "bytes_per_entry": 450560,
+          "model": "target",
+          "name": "swa_attn",
           "one_copy_bytes_per_entry": 450560,
           "per_gpu_bytes_per_entry": 56320.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": null,
-          "copies": null,
           "placement": {
-            "shards": 8,
-            "replicas": 1
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         },
         {
-          "name": "sconv",
+          "bytes_per_entry": 2117632,
           "growth": {
             "kind": "sliding_window",
             "window_tokens": 4
           },
-          "bytes_per_entry": 2117632,
+          "model": "target",
+          "name": "sconv",
           "one_copy_bytes_per_entry": 2117632,
           "per_gpu_bytes_per_entry": 264704.0,
-          "prefix_reusable": true,
-          "padded_bytes_per_entry": 2162688,
-          "copies": null,
           "placement": {
-            "shards": 8,
-            "replicas": 1
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": 2162688,
+            "copies": null,
+            "stored_in": "shared_pool"
           }
         }
-      ],
-      "engine": {
-        "block_tokens": null,
-        "fixed_device_bytes": 0
-      }
+      ]
     },
     "options": {
       "kv_overhead": "vllm",
@@ -531,6 +680,170 @@
       "other_kv_overhead": "none",
       "other_max_concurrency_at_max_model_len": 103.23734418536442,
       "capacity_tokens": null
+    }
+  },
+  "ergo": {
+    "accounting": {
+      "budget_bytes": 429496728000,
+      "bytes_per_unit": 32768,
+      "capacity_units": 13107135,
+      "charged_block_tokens": 32,
+      "charged_fixed_device_bytes": 2097152,
+      "parts": [
+        {
+          "align_copy": null,
+          "charged_bytes_per_entry": 32768,
+          "held_copies": 1,
+          "name": "target_global",
+          "units_per_entry": 1
+        },
+        {
+          "align_copy": null,
+          "charged_bytes_per_entry": 196608,
+          "held_copies": 1,
+          "name": "target_swa",
+          "units_per_entry": 6
+        }
+      ],
+      "reserved_units": 0
+    },
+    "attention_shards": 8,
+    "gpu_name": "NVIDIA B200",
+    "layout": {
+      "engine": {
+        "block_tokens": 32,
+        "fixed_device_bytes": 2097152
+      },
+      "parts": [
+        {
+          "bytes_per_entry": 32768,
+          "growth": {
+            "kind": "per_token",
+            "tokens_per_entry": 1
+          },
+          "model": "target",
+          "name": "target_global",
+          "one_copy_bytes_per_entry": 32768,
+          "per_gpu_bytes_per_entry": 4096.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "fp8 e4m3",
+            "tensors": [
+              {
+                "dtype": "fp8_e4m3"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        },
+        {
+          "bytes_per_entry": 196608,
+          "growth": {
+            "kind": "sliding_window",
+            "window_tokens": 512
+          },
+          "model": "target",
+          "name": "target_swa",
+          "one_copy_bytes_per_entry": 196608,
+          "per_gpu_bytes_per_entry": 24576.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "shared_pool"
+          }
+        },
+        {
+          "bytes_per_entry": 20480,
+          "growth": {
+            "kind": "sliding_window",
+            "window_tokens": 32768
+          },
+          "model": "draft",
+          "name": "dspark_draft",
+          "one_copy_bytes_per_entry": 20480,
+          "per_gpu_bytes_per_entry": 2560.0,
+          "placement": {
+            "replicas": 1,
+            "shards": 8
+          },
+          "precision": {
+            "label": "bf16",
+            "tensors": [
+              {
+                "dtype": "bf16"
+              }
+            ]
+          },
+          "prefix_reusable": true,
+          "overhead": {
+            "padded_bytes_per_entry": null,
+            "copies": null,
+            "stored_in": "own_pool"
+          }
+        }
+      ]
+    },
+    "options": {
+      "kv_overhead": "vllm",
+      "max_in_flight_tokens": 16384,
+      "part_padding": [],
+      "prefix_caching": true,
+      "prefix_resume_interval_tokens": null,
+      "prefix_resume_points": "prompt_end"
+    },
+    "partitions": 1,
+    "result": {
+      "admission_units_at_max_model_len": 232442,
+      "amplification_at_max_model_len": 1.732779699427481,
+      "bytes_at_max_model_len": 7616659456,
+      "capacity_tokens": null,
+      "max_concurrency_at_max_model_len": 56.388841087238966,
+      "max_model_len": 131072,
+      "one_copy_bytes_at_max_model_len": 4395630592,
+      "other_kv_overhead": "none",
+      "other_max_concurrency_at_max_model_len": 97.70991620944656,
+      "per_gpu_bytes_at_max_model_len": 952082432.0,
+      "replication_at_max_model_len": 1.0,
+      "request_parts": [
+        {
+          "bytes": 4294967296,
+          "entries": 131072,
+          "name": "target_global",
+          "one_copy_bytes": 4294967296,
+          "per_gpu_bytes": 536870912.0,
+          "tokens_held": 131072
+        },
+        {
+          "bytes": 3321692160,
+          "entries": 16895,
+          "name": "target_swa",
+          "one_copy_bytes": 100663296,
+          "per_gpu_bytes": 415211520.0,
+          "tokens_held": 16895
+        }
+      ],
+      "units_per_request_at_max_model_len": 232442
     }
   }
 }

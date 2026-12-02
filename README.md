@@ -23,9 +23,8 @@ Vite writes the deployable site to `dist/`.
 
 ### Read more
 
-A live prediction on the Models page and a finished run on the Simulate page
-have a "Read more" button that opens ServingStudio UI's own result pages for
-them. Those pages are compiled into this
+A live prediction and a finished serving run on the Models page have a
+"Read more" button that opens ServingStudio UI's own result pages for them. Those pages are compiled into this
 site from a ServingStudioUI checkout (`app/src/embed`, on a branch that ships
 the embedded viewer), named by `SERVINGSTUDIO_UI_DIR`; see
 `scripts/servingstudio-ui.mjs`.
@@ -43,6 +42,13 @@ Analyzer routes (`/api/public/v1/analyzer/predictions/…`, `…/analyzer/runs/�
 and `…/analyzer/kernel-kinds`); `src/pages/models/ReadMore.jsx` answers any
 other read it makes with a 404 and logs it.
 
+### Old Simulate links
+
+Serving runs are a view of each deployment on the Models page
+(`models.html?preset=<checkpoint>/<arch>&view=run&sim=<sim preset>&sim.<axis>=<value>&run=<id>`;
+see `src/pages/models/servingRun.js`). `simulate.html` is no longer a page:
+it redirects an old link to the same serving setup, configuration and run.
+
 ### Text for crawlers and agents
 
 Every page is a React app that fills its `#root` in the browser, so its HTML
@@ -53,13 +59,13 @@ alone is empty to a client that runs no JavaScript, and a detail view such as
 - each page's text inside its own `#root`, with a
   `<link rel="alternate" type="text/markdown">` to the same text as Markdown
   (`index.md`, `features.md`, `architecture.md`, `blog.md`, `models.md`,
-  `simulate.md`, `kernels.md`). A browser that runs scripts never shows it (a
+  `kernels.md`). A browser that runs scripts never shows it (a
   `(scripting: enabled)` media query hides it, and React replaces it on its
   first render), so the pages look as before. The Overview, Features,
   Architecture and Blog text is the App itself, rendered at build time in a
   Vite SSR server and turned into Markdown (`scripts/prerender-pages.mjs`), so
-  it follows the components with no copy of its own. The Models, Kernels and
-  Simulate lists come from the public API;
+  it follows the components with no copy of its own. The Models list (with
+  its serving runs) and the Kernels list come from the public API;
 - one Markdown page per kernel kind (`kernels/<kind>.md`: what it computes, how
   it is measured, arguments, backends, rows per GPU and backend, API URLs) and
   per model deployment (`models/<checkpoint>/<arch>.md`: configurations, the
@@ -138,9 +144,9 @@ the web server and closed to HTTP. Read it over ssh:
 ssh bicycle cat /cse/web/research/servingstudio/logs/visits-2026-10.jsonl
 ```
 
-The Models, Simulate and Kernels pages use ServingStudio Sim's public API at
+The Models and Kernels pages use ServingStudio Sim's public API at
 `/api/public/v1` on the site's own origin: they read its catalogs, and Live
-predict and Simulate send it work (`POST /predict`, `POST /simulate`,
+predict and a deployment's Serving run view send it work (`POST /predict`, `POST /simulate`,
 `POST /workloads` for an uploaded trace). On the CSE site, the deployed
 `.htaccess` proxies that path to the service at `CSE_PUBLIC_API_TARGET`; if it
 is not running, the pages say the data service is not reachable. In

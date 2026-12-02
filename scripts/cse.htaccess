@@ -11,3 +11,17 @@ RewriteRule ^api/public/v1(/.*)?$ @CSE_PUBLIC_API_TARGET@%{REQUEST_URI} [P,L]
 # agents (scripts/agent-content.mjs) are UTF-8; say so, and name Markdown's type.
 AddType "text/markdown; charset=utf-8" .md
 AddCharset utf-8 .txt
+
+# Compress text on the way out: the Read more viewer's code alone is 1.1 MB
+# of JavaScript, 0.36 MB gzipped. The API's own answers arrive compressed.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain text/markdown application/javascript text/javascript application/json image/svg+xml
+</IfModule>
+
+# Files under assets/ are named by their content hash, so a browser may keep
+# them for a year without asking again; pages keep revalidating by ETag.
+# Header's expr= condition needs only AllowOverride FileInfo (an <If> block
+# would need All, and every request would fail with a 500 without it).
+<IfModule mod_headers.c>
+  Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/assets/#"
+</IfModule>

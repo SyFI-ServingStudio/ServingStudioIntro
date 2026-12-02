@@ -6,7 +6,7 @@ import { servingStudioUi } from "./scripts/servingstudio-ui.mjs";
 import { sitemap } from "./scripts/sitemap.mjs";
 import { PAGES } from "./src/sitePages.js";
 
-/* The Models, Simulate and Kernels pages use ServingStudio Sim's public API.
+/* The Models and Kernels pages use ServingStudio Sim's public API.
    Pages request /api/public/v1 from their own origin and the server in front of
    the site forwards it: on the CSE site the .htaccess scripts/deploy-cse.sh
    writes, and here Vite, pointed at the service by PUBLIC_API_PROXY_TARGET
@@ -58,6 +58,8 @@ export default defineConfig(({ mode }) => {
         input: {
           ...Object.fromEntries(PAGES.map((p) => [p.id, p.file || "index.html"])),
           blogOverview: "blog-overview.html",
+          // Not a page: sends an old Simulate link to Models (servingRun.js).
+          simulateRedirect: "simulate.html",
         },
       },
     },

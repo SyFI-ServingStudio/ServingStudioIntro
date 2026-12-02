@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { PageHero } from "../../components/PageHero";
-import { readQuery, setQuery, useQuery } from "../../url";
-import { archNames, loadModels, memberFromQuery } from "../models/modelData";
+import { openInPage, pageHref, readQuery, setQuery, useQuery } from "../../url";
+import { archLabel, archNames, memberFromQuery } from "../models/modelData";
+import {
+  deploymentQuery,
+  prefixSimParams,
+  RUN_VIEW,
+  simParams,
+  simsForArch,
+} from "../models/servingRun";
 import { UnmatchedNotice } from "../models/StatusParts";
+import { Level } from "../kernels/Level";
+import { ToggleTag } from "../kernels/Tag";
+import models from "../models/Models.module.css";
+import detail from "../kernels/KernelDetail.module.css";
 import { RunList } from "./RunList";
 import { RunPanel } from "./RunPanel";
 import {
@@ -23,105 +33,197 @@ import { useStickyTop } from "../../hooks/useStickyTop";
 import { useRuns } from "./runs";
 import {
   draftTokens,
+  loadSimConfiguration,
   loadSimPresets,
   loadWorkloads,
+  memberFromConfiguration,
   presetName,
   startSimulation,
 } from "./simulateData";
-import models from "../models/Models.module.css";
 import s from "./Simulate.module.css";
 
-/* The Simulate page: pick a deployment (`?preset=<id>` and a value per axis),
-   the traffic it serves and how hard it comes, run it on the service, and
-   compare the runs this browser started (`?run=<id>` shows one). */
-export default function Simulate() {
+/* A deployment's Serving run view: the serving setups (sim presets) whose
+   pools run this deployment, the traffic they serve and how hard it comes,
+   run on the service, and the runs this browser started (`run` shows one).
+   The query keys are servingRun.js's. */
+export function ServingRun({ models, checkpoint, preset }) {
   useQuery();
-  const [catalog, setCatalog] = useState(null);
-  const [error, setError] = useState(null);
+  const sims = useSimCatalog(models);
   const [workloads, setWorkloads] = useState(null);
   useEffect(() => {
-    Promise.all([loadSimPresets(), loadModels().catch(() => null)]).then(
-      ([sims, models]) => setCatalog(join(sims, models)),
-      setError,
-    );
     loadWorkloads().then(setWorkloads, (failure) =>
       setWorkloads({ error: failure }),
     );
   }, []);
 
-  if (error)
+  if (sims.error)
     return (
       <p className="wrap blog-loading" role="alert">
-        The deployments did not load ({error.reason ?? error.message}). The
-        simulation service may be down; reload the page to try again.
+        The serving setups did not load ({sims.error.reason ?? sims.error.message}).
+        The simulation service may be down; reload the page to try again.
       </p>
     );
-  if (!catalog)
+  if (!sims.catalog)
     return (
       <p className="wrap blog-loading" role="status">
-        Loading deployments…
+        Loading serving setups…
       </p>
     );
-  return <Workbench catalog={catalog} workloads={workloads} />;
+  const choices = simsForArch([...sims.catalog.presets.values()], preset.id);
+  if (!choices.length)
+    return (
+      <NoServingRun
+        catalog={sims.catalog}
+        checkpoint={checkpoint}
+        preset={preset}
+      />
+    );
+  return (
+    <Workbench
+      catalog={sims.catalog}
+      choices={choices}
+      workloads={workloads}
+      deployments={
+        <Deployments
+          catalog={sims.catalog}
+          checkpoint={checkpoint}
+          preset={preset}
+        />
+      }
+    />
+  );
 }
 
-/* Sim presets by checkpoint, in /models order, each named as /models names
-   its checkpoint and the arch presets its pools run. */
+/* /simulations/presets, each named as /models names the arch presets its
+   pools run, by id. */
+export function useSimCatalog(models) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    loadSimPresets().then(
+      (sims) => setState({ catalog: join(sims, models) }),
+      (error) => setState({ error }),
+    );
+  }, [models]);
+  return state;
+}
+
 function join(sims, models) {
-  const checkpoints = models?.checkpoints ?? [];
   const names = archNames(models);
-  const order = (checkpoint) => {
-    const index = checkpoints.findIndex((c) => c.checkpoint === checkpoint);
-    return index < 0 ? checkpoints.length : index;
-  };
-  const groups = new Map();
-  for (const preset of [...sims.presets].sort(
-    (a, b) => order(a.checkpoint) - order(b.checkpoint),
-  )) {
-    const entry = checkpoints.find((c) => c.checkpoint === preset.checkpoint);
-    if (!groups.has(preset.checkpoint))
-      groups.set(preset.checkpoint, {
-        checkpoint: preset.checkpoint,
-        name: entry?.name ?? preset.checkpoint,
-        presets: [],
-      });
-    const group = groups.get(preset.checkpoint);
-    group.presets.push({
-      ...preset,
-      name: presetName(preset, names),
-      checkpointName: group.name,
-    });
-  }
-  const list = [...groups.values()];
+  const checkpointName = (key) =>
+    models?.checkpoints.find((c) => c.checkpoint === key)?.name ?? key;
   return {
     limits: sims.limits,
-    checkpoints: list,
-    presets: new Map(list.flatMap((g) => g.presets.map((p) => [p.id, p]))),
+    presets: new Map(
+      sims.presets.map((p) => [
+        p.id,
+        {
+          ...p,
+          name: presetName(p, names),
+          checkpointName: checkpointName(p.checkpoint),
+        },
+      ]),
+    ),
   };
 }
 
-// A member that can use one of the preset's captures, if only its routing.
-const runnable = (preset) => (member) =>
-  preset.captures.some((c) => !blockedText(member, c, false));
+/* A deployment no serving setup runs: say so plainly, with this model's
+   deployments to pick from as the Serving run view lists them (those that
+   have a serving run are not faint). */
+function NoServingRun({ catalog, checkpoint, preset }) {
+  const others = checkpoint.presets.some(
+    (p) => p !== preset && simsForArch([...catalog.presets.values()], p.id).length,
+  );
+  return (
+    <div className={`wrap ${s.body}`}>
+      <section
+        className={`${detail.controls} ${s.group}`}
+        aria-labelledby="deployment-title"
+      >
+        <h2 id="deployment-title">Serving</h2>
+        <div className={models.picker}>
+          <Deployments catalog={catalog} checkpoint={checkpoint} preset={preset} />
+        </div>
+        <p className={s.hint} role="status">
+          No serving run is published for {archLabel(preset)} yet, so only a single
+          iteration can be timed.{" "}
+          {others ? (
+            "Pick another deployment of this model above."
+          ) : (
+            <>
+              <a
+                className={models.kernelLink}
+                href={pageHref("models")}
+                onClick={(event) => openInPage(event, {})}
+              >
+                Other models
+              </a>{" "}
+              have serving runs.
+            </>
+          )}
+        </p>
+      </section>
+    </div>
+  );
+}
 
-function Workbench({ catalog, workloads }) {
+/* This model's deployments, as the Single iteration view lists them; one
+   with no serving setup is faint and says so. Picking one keeps this view. */
+function Deployments({ catalog, checkpoint, preset }) {
+  const all = [...catalog.presets.values()];
+  return (
+    <Level label="Deployment" className={models.wrapLevel}>
+      {checkpoint.presets.map((p) => {
+        const none = !simsForArch(all, p.id).length;
+        return (
+          <ToggleTag
+            key={p.id}
+            type="choice"
+            value={p.arch}
+            pressed={p === preset}
+            faint={none}
+            title={[p.arch, none && "No serving run published"]
+              .filter(Boolean)
+              .join("\n")}
+            onClick={() => setQuery({ preset: p.id, view: RUN_VIEW })}
+          >
+            {archLabel(p)}
+          </ToggleTag>
+        );
+      })}
+    </Level>
+  );
+}
+
+function Workbench({ catalog, choices, workloads, deployments }) {
   const url = readQuery();
-  const preset =
-    catalog.presets.get(url.preset) ?? catalog.checkpoints[0].presets[0];
-  const checkpoint = catalog.checkpoints.find((c) => c.presets.includes(preset));
-  const { member, unmatched } = memberFromQuery(preset, url, runnable(preset));
+  const preset = choices.find((p) => p.id === url.sim) ?? choices[0];
+  const picked = memberFromQuery(preset, simParams(url));
+  const { unmatched } = picked;
+  // The picked configuration as the service describes it: GPUs, pools, KV
+  // caches and what it cannot run.
+  const member = memberFromConfiguration(
+    picked.member,
+    useConfiguration(preset.id, picked.member.params),
+  );
   const [workload, setWorkload] = useWorkload();
   const runs = useRuns(url.run);
   const selected = url.run ?? runs.ids[0] ?? null;
   const [start, setStart] = useState({});
   const aside = useStickyTop();
 
+  // The deployment's own query stays; the serving run's is replaced.
+  const show = (sim, params, run) =>
+    setQuery({
+      ...deploymentQuery(url),
+      view: RUN_VIEW,
+      sim,
+      ...prefixSimParams(params),
+      run,
+    });
   const pick = (id, params) => {
     const next = catalog.presets.get(id);
-    const fitted = params
-      ? memberFromQuery(next, params, runnable(next)).member.params
-      : {};
-    setQuery({ preset: id, ...fitted, run: url.run });
+    const fitted = params ? memberFromQuery(next, params).member.params : {};
+    show(id, fitted, url.run);
   };
   const select = (id) => setQuery({ ...url, run: id });
   const remove = (id) => {
@@ -140,27 +242,21 @@ function Workbench({ catalog, workloads }) {
       const answer = await startSimulation(request.body);
       runs.add(answer.simulation_id, null);
       setStart({});
-      setQuery({ ...url, run: answer.simulation_id });
+      show(preset.id, member.params, answer.simulation_id);
     } catch (failure) {
       setStart({ failure: startFailure(failure) });
     }
   };
 
   return (
-    <div className={s.page}>
-      <PageHero
-        compact
-        title="Simulate"
-        description="Send traffic to a deployment and read the latency and throughput its clients would see."
-        image="hero-simulate.webp"
-        skill="servingstudio-simulate"
-      />
+    <>
       <div className={`wrap ${s.body}`}>
         {unmatched && <UnmatchedNotice />}
         <div className={s.layout}>
           <Setup
-            catalog={catalog}
-            checkpoint={checkpoint}
+            deployments={deployments}
+            limits={catalog.limits}
+            choices={choices}
             preset={preset}
             member={member}
             onPick={pick}
@@ -194,7 +290,7 @@ function Workbench({ catalog, workloads }) {
         onSelect={select}
         onRemove={remove}
       />
-    </div>
+    </>
   );
 }
 
@@ -224,10 +320,29 @@ function useWorkload() {
   return [workload, set];
 }
 
+/* One configuration of a sim preset, loaded when picked. */
+function useConfiguration(presetId, params) {
+  const key = JSON.stringify([presetId, params]);
+  const [state, setState] = useState({ key: null });
+  useEffect(() => {
+    let live = true;
+    loadSimConfiguration(presetId, params).then(
+      (data) => live && setState({ key, data }),
+      (error) => live && setState({ key, error }),
+    );
+    return () => {
+      live = false;
+    };
+    // `key` stands for the preset and the params.
+  }, [key]);
+  return state.key === key ? state : {};
+}
+
 /* POST /simulate's body for the setup, or why there is none yet. Each field
    says what is wrong with its own value as it is typed; this only repeats it
    beside the run button. */
 function requestFor(preset, member, workload, workloads, limits) {
+  if (member.loading) return { blocked: "Checking this configuration…" };
   const capture = captureOf(preset, workload, member);
   const reason = blockedText(member, capture, replays(workload));
   if (reason)

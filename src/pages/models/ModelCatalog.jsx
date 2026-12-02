@@ -4,7 +4,8 @@ import { PageHero } from "../../components/PageHero";
 import { shortGpu } from "../kernels/kernelData";
 import { openInPage, pageHref, setQuery, useQuery } from "../../url";
 import { Tag, ToggleTag, tagColor } from "../kernels/Tag";
-import { archLabel, CONTRACTS, predictable } from "./modelData";
+import { archLabel, CONTRACTS } from "./modelData";
+import { simsForArch } from "./servingRun";
 import s from "./Models.module.css";
 
 const OTHER = "Other";
@@ -13,7 +14,7 @@ const familyOf = (checkpoint) => checkpoint.family ?? OTHER;
 /* Every checkpoint of the model catalog, grouped by family in the catalog's
    order. A checkpoint opens on its public presets: each one way of deploying
    it (an arch), with every supported value of its parameters. */
-export function ModelCatalog({ catalog, unknownPreset }) {
+export function ModelCatalog({ catalog, sims, unknownPreset }) {
   const query = useQuery();
   useEffect(() => {
     document.title = "Models | ServingStudio";
@@ -34,7 +35,7 @@ export function ModelCatalog({ catalog, unknownPreset }) {
       <PageHero
         compact
         title="Models"
-        description="Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together, then time a batch of your own."
+        description="Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together and time a batch of your own, or run a whole serving workload through it."
         image="hero-models.webp"
         skill="servingstudio-timing-predict"
       />
@@ -83,7 +84,7 @@ export function ModelCatalog({ catalog, unknownPreset }) {
             <ul className={s.archList}>
               {rows.map((checkpoint) => (
                 <li key={checkpoint.checkpoint}>
-                  <CheckpointRow checkpoint={checkpoint} />
+                  <CheckpointRow checkpoint={checkpoint} sims={sims} />
                 </li>
               ))}
             </ul>
@@ -94,10 +95,14 @@ export function ModelCatalog({ catalog, unknownPreset }) {
   );
 }
 
-function CheckpointRow({ checkpoint }) {
+function CheckpointRow({ checkpoint, sims }) {
   const { presets } = checkpoint;
-  const members = presets.flatMap((p) => p.members);
-  const ready = members.filter(predictable).length;
+  // How many of its deployments have a serving run; unknown until loaded.
+  const serving =
+    sims && presets.filter((p) => simsForArch(sims, p.id).length).length;
+  // Each preset counts its configurations and those that can be timed.
+  const configurations = presets.reduce((sum, p) => sum + p.configurations, 0);
+  const ready = presets.reduce((sum, p) => sum + (p.predictable ?? 0), 0);
   const gpus = [...new Set(presets.map((p) => p.gpu))];
   const body = (
     <>
@@ -136,12 +141,26 @@ function CheckpointRow({ checkpoint }) {
             </span>
           </span>
         )}
-        {members.length > 0 && (
+        {configurations > 0 && (
           <span className={s.fact}>
             <span className={s.factName}>Configurations</span>
             <span className={s.factValue}>
-              <span className={s.figure}>{members.length}</span>
+              <span className={s.figure}>{configurations}</span>
               <span className={s.contract}>{ready} predictable</span>
+            </span>
+          </span>
+        )}
+        {serving > 0 && (
+          <span className={s.fact}>
+            <span className={s.factName}>Serving runs</span>
+            <span className={s.factValue}>
+              <span className={s.contract}>
+                {serving === presets.length
+                  ? presets.length === 1
+                    ? "Its deployment"
+                    : `All ${presets.length} deployments`
+                  : `${serving} of ${presets.length} deployments`}
+              </span>
             </span>
           </span>
         )}

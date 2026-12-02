@@ -34,11 +34,6 @@ export function preparePage(page, search = "") {
       import("../pages/models/modelData").then(({ loadModels }) =>
         loadModels().catch(() => {}),
       ),
-    ]);
-  if (page === "simulate")
-    return Promise.all([
-      hero,
-      import("../pages/simulate/Simulate"),
       import("../pages/simulate/simulateData").then(({ loadSimPresets }) =>
         loadSimPresets().catch(() => {}),
       ),

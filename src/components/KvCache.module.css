@@ -1,6 +1,6 @@
 /* A deployment's KV cache: the Models page's card of the arch's layout, and
-   the Simulate page's pool capacity. Numbers and tables follow the Models
-   page's stats and the Simulate page's run table. */
+   the Serving run view's pool capacity. Numbers and tables follow the Models
+   page's stats and the Serving run view's run table. */
 
 .card {
   display: grid;
@@ -448,6 +448,21 @@
   display: block;
   margin-top: 2px;
   color: var(--subtle);
+}
+
+/* Whose KV a part is (draft, target + draft), under its name. */
+.table th small.model {
+  display: block;
+  margin-top: 2px;
+  color: var(--subtle);
+  font-size: var(--fs-fine);
+  font-weight: 400;
+}
+
+/* A precision label may wrap at its spaces; it stays small beside the sizes. */
+.table td.precision {
+  min-width: 12ch;
+  font-size: var(--fs-fine);
 }
 
 /* Words wrap; numbers stay on one line. */

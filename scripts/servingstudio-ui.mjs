@@ -1,4 +1,4 @@
-/* "Read more" on the Models and Simulate pages: ServingStudio UI's own result pages
+/* "Read more" on the Models page (Live predict and a serving run): ServingStudio UI's own result pages
    (app/src/embed in a ServingStudioUI checkout), compiled into this site from
    source, in the page's React tree. SERVINGSTUDIO_UI_DIR names the checkout.
 

@@ -2,13 +2,15 @@
 
    Everything comes from ServingStudio Sim's public API, through the
    same origin and proxy as the kernel library (kernelData.js):
-   /models lists every checkpoint with its public presets, their axes and
-   members; /models/{checkpoint}/{arch}/tree gives one member's kernels by
-   section and slot; POST /predict times a reader's batch on one member and
-   gives each section's cost tree. */
+   /models lists every checkpoint with its public presets, each described by
+   its parameters (axes and constraints, presetSpace.js gives its members);
+   /models/{checkpoint}/{arch}/tree gives one member's kernels by section and
+   slot, its prediction shape and whether it can be timed; POST /predict
+   times a reader's batch on one member and gives each section's cost tree. */
 
 import { load, presetCheckpoint, send } from "../kernels/kernelData";
 import { pageHref } from "../../url";
+import { presetMembers } from "./presetSpace";
 
 export const loadModels = () => load("models");
 
@@ -30,10 +32,14 @@ const queryString = (params) =>
     Object.entries(params).map(([key, value]) => [key, String(value)]),
   ).toString();
 const presetPath = (preset) => preset.split("/").map(encodeURIComponent).join("/");
-export const loadTree = (preset, params) => {
+/* A route of one member: `route` with the preset's id in place of
+   `{preset}`, the member's params as the query. */
+export const memberPath = (route, preset, params) => {
   const query = queryString(params);
-  return load(`models/${presetPath(preset)}/tree${query ? `?${query}` : ""}`);
+  return `${route.replace("{preset}", presetPath(preset))}${query ? `?${query}` : ""}`;
 };
+export const loadTree = (preset, params) =>
+  load(memberPath("models/{preset}/tree", preset, params));
 
 /* The Models page at a member: the preset's id, then a value per axis. A
    plain link, so the Kernels page can link here too. */
@@ -64,7 +70,8 @@ export const memberMatches = (member, params, names) =>
    `notYet` begins the latter ("Cannot be timed yet"). The service's "not
    checked", and a missing `missing`, mean the check has not run. Null when
    nothing blocks. Models and Simulate both say it this way. */
-export function blockerText({ error, missing }, notYet) {
+export function blockerText({ error, missing, failed }, notYet) {
+  if (failed) return `Its details did not load: ${failed}`;
   if (error === "not checked" || (!error && missing == null))
     return "Its measurements are not checked yet";
   if (error) return `The simulator cannot build it: ${error}`;
@@ -74,23 +81,47 @@ export function blockerText({ error, missing }, notYet) {
 }
 
 /* Why a member cannot be predicted, or null when it can: the simulator
-   built it and every kernel it calls is measured. */
-export const blockedReason = (member) => blockerText(member, "Cannot be timed yet");
-export const predictable = (member) => !blockedReason(member);
+   built it and every kernel it calls is measured. A member whose tree is
+   still loading (`loading`) is not blocked yet. */
+export const blockedReason = (member) =>
+  member.loading ? null : blockerText(member, "Cannot be timed yet");
 
-/* The member a link names; one it does not fully name opens on the
-   `usable` member with the longest `max_model_len` among those that have the
-   values it gives (the first such, on a tie), and says so (`unmatched`). */
-export function memberFromQuery(preset, query, usable) {
+/* A member (`{params}`, from presetMembers or memberFromQuery) as its tree
+   describes it once loaded (`tree`: useTree's state): its prediction shape,
+   GPUs per replica, build `error` and the rows it lacks (`missing`). Until
+   then it is `loading`; a tree that failed to load gives `failed`. */
+export function memberFromTree(member, tree) {
+  if (tree.data)
+    return {
+      params: member.params,
+      gpus_per_replica: tree.data.gpus_per_replica,
+      predict: tree.data.predict,
+      error: tree.data.error,
+      missing: tree.data.missing,
+    };
+  if (tree.error)
+    return {
+      params: member.params,
+      failed: tree.error.reason ?? tree.error.message,
+    };
+  return { params: member.params, loading: true };
+}
+
+/* The member a link names, as `{params}`. A link that names none opens on
+   the preset's `default`; one that names some values but no member opens on
+   the member with the longest `max_model_len` among those that have them (the
+   first such, on a tie), else on the default, and says so (`unmatched`). */
+export function memberFromQuery(preset, query) {
+  const members = presetMembers(preset);
   const names = preset.axes.map((axis) => axis.name);
-  const named = preset.members.find((m) => memberMatches(m, query, names));
+  const named = members.find((m) => memberMatches(m, query, names));
   if (named) return { member: named };
   const given = names.filter((name) => query[name] != null);
-  const fits = preset.members.filter((m) => memberMatches(m, query, given));
-  const pool = fits.length ? fits : preset.members;
-  const open = pool.filter(usable);
+  const fits = given.length
+    ? members.filter((m) => memberMatches(m, query, given))
+    : [];
   return {
-    member: longestContext(open.length ? open : pool),
+    member: fits.length ? longestContext(fits) : { params: preset.default },
     unmatched: given.length > 0,
   };
 }

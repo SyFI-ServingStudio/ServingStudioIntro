@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleDashed } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { loadCatalog, shortGpu } from "../kernels/kernelData";
+import { load, loadCatalog, shortGpu } from "../kernels/kernelData";
 import { openInPage, pageHref, readQuery, setQuery, useQuery } from "../../url";
 import { Level } from "../kernels/Level";
 import { Tag, ToggleTag } from "../kernels/Tag";
@@ -10,22 +10,45 @@ import {
   CONTRACTS,
   loadTree,
   memberFromQuery,
-  predictable,
+  memberFromTree,
   shortReference,
 } from "./modelData";
+import { presetMembers } from "./presetSpace";
 import { useStickyTop } from "../../hooks/useStickyTop";
 import { CostTreeExplorer } from "./CostTreeExplorer";
 import { StatusLine, UnmatchedNotice } from "./StatusParts";
 import { LivePredict } from "./LivePredict";
 import { MemberPicker } from "./MemberPicker";
 import { KvLayout } from "../../components/KvCache";
+import { SkillInstall } from "../../components/SkillInstall";
+import { ServingRun } from "../simulate/ServingRun";
+import { RUN_VIEW, runQuery } from "./servingRun";
 import detail from "../kernels/KernelDetail.module.css";
 import s from "./Models.module.css";
 
+/* The two ways to read a deployment: one iteration's cost tree and a batch
+   timed on it, or a whole serving workload run through it (`view=run`). */
+const MODES = [
+  {
+    id: "iteration",
+    label: "Single iteration",
+    note: "Cost tree, time one batch",
+    skill: "servingstudio-timing-predict",
+  },
+  {
+    id: RUN_VIEW,
+    label: "Serving run",
+    note: "TTFT, TPOT, throughput",
+    skill: "servingstudio-simulate",
+  },
+];
+
 /* One checkpoint: pick one of its public presets and a value per axis of the
-   preset, then read that member's cost tree and time a batch on it. */
+   preset, then read that member's cost tree and time a batch on it, or run a
+   serving workload through it. */
 export function ModelDetail({ catalog, checkpoint, preset }) {
-  useQuery();
+  const query = useQuery();
+  const mode = MODES.find((m) => m.id === query.view) ?? MODES[0];
   const title = checkpoint.name ?? checkpoint.checkpoint;
   useEffect(() => {
     document.title = `${title} | Models | ServingStudio`;
@@ -51,31 +74,62 @@ export function ModelDetail({ catalog, checkpoint, preset }) {
             {CONTRACTS[preset.contract] ?? preset.contract ?? "Does not build"}
           </Tag>
         </p>
+        <div className={s.mode}>
+          <div className={detail.viewSwitch} role="radiogroup" aria-label="View">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={m === mode}
+                onClick={() =>
+                  setQuery(
+                    { ...query, view: m.id === RUN_VIEW ? RUN_VIEW : undefined },
+                    { push: true },
+                  )
+                }
+              >
+                {m.label}
+                <span>{m.note}</span>
+              </button>
+            ))}
+          </div>
+          <SkillInstall skill={mode.skill} />
+        </div>
       </header>
 
-      <div className={`wrap ${s.detailBody}`}>
-        <Explorer catalog={catalog} checkpoint={checkpoint} preset={preset} />
-      </div>
+      {mode.id === RUN_VIEW ? (
+        <ServingRun models={catalog} checkpoint={checkpoint} preset={preset} />
+      ) : (
+        <div className={`wrap ${s.detailBody}`}>
+          <Explorer catalog={catalog} checkpoint={checkpoint} preset={preset} />
+        </div>
+      )}
     </div>
   );
 }
 
-const memberFromUrl = (preset, url) => memberFromQuery(preset, url, predictable);
-
 function Explorer({ catalog, checkpoint, preset }) {
   const url = readQuery();
-  const { member, unmatched } = memberFromUrl(preset, url);
-  const pick = (params, id = preset.id) => setQuery({ preset: id, ...params });
-  const tree = useTree(preset.id, member);
+  const picked = memberFromQuery(preset, url);
+  const { unmatched } = picked;
+  // The serving run's keys (servingRun.js) stay while the deployment does.
+  const pick = (params, id = preset.id) =>
+    setQuery({ preset: id, ...params, ...(id === preset.id ? runQuery(url) : {}) });
+  const tree = useTree(preset.id, picked.member);
+  // The picked member as its tree describes it: its prediction shape and
+  // whether it can be timed.
+  const member = memberFromTree(picked.member, tree);
   const kernels = useKernelCatalog();
   // Live predict's time per node of the tree, once it has costed a batch,
   // the Analyzer's kernel ranking of that batch, and whether a newer batch
   // is being timed (its old times are stale).
-  const [timed, setTimed] = useState({ times: null, share: null });
+  const [timed, setTimed] = useState({ times: null, share: null, sections: null });
   const onTimes = useCallback(
-    (times, share = null) => setTimed({ times, share }),
+    (times, share = null, sections = null) => setTimed({ times, share, sections }),
     [],
   );
+  const kinds = useKernelKinds();
   const [pending, setPending] = useState(false);
   // Which view of the costed batch the tree panel shows.
   const [view, setView] = useState("tree");
@@ -103,7 +157,7 @@ function Explorer({ catalog, checkpoint, preset }) {
                 .filter(Boolean)
                 .join("\n")}
               onClick={() =>
-                pick(memberFromUrl(p, member.params).member.params, p.id)
+                pick(memberFromQuery(p, member.params).member.params, p.id)
               }
             >
               {archLabel(p)}
@@ -117,10 +171,9 @@ function Explorer({ catalog, checkpoint, preset }) {
           <div className={s.axes}>
             <MemberPicker
               axes={preset.axes}
-              members={preset.members}
+              members={presetMembers(preset)}
               current={member.params}
               onPick={(params) => pick(params)}
-              blocked={blockedReason}
               valueTitle={(axis, value) =>
                 axis.rows ? routingTitle(axis.rows[value]) : undefined
               }
@@ -141,12 +194,13 @@ function Explorer({ catalog, checkpoint, preset }) {
       <Legend />
 
       <CostTreeExplorer
-        member={member}
         tree={tree.data}
         error={tree.error}
         kernels={kernels}
         times={timed.times}
         share={timed.share}
+        sections={timed.sections}
+        kinds={kinds}
         pending={pending}
         view={view}
         onView={setView}
@@ -184,7 +238,11 @@ function MemberStatus({ member, workload }) {
   const routing = workload && workload.rows[member.params[workload.name]];
   return (
     <StatusLine blocked={reason}>
-      {reason ? `${reason}.` : "Every kernel it calls is measured."}
+      {member.loading
+        ? "Checking its measurements…"
+        : reason
+          ? `${reason}.`
+          : "Every kernel it calls is measured."}
       {routing && (
         <>
           {" "}
@@ -223,6 +281,16 @@ function useTree(presetId, member) {
 
 /* The kernel catalog names each leaf's kind and says which have a page. A
    catalog that fails to load leaves the leaves unlinked. */
+/* The Analyzer's kernel kinds (title, category, `fuses_communication`), or
+   null until they load or when they do not. */
+function useKernelKinds() {
+  const [kinds, setKinds] = useState(null);
+  useEffect(() => {
+    load("analyzer/kernel-kinds").then(setKinds, () => setKinds(null));
+  }, []);
+  return kinds;
+}
+
 function useKernelCatalog() {
   const [kernels, setKernels] = useState(null);
   useEffect(() => {
@@ -263,9 +331,9 @@ function Legend() {
         ))}
       </dl>
       <p className={s.legendNote}>
-        <CircleDashed size={14} aria-hidden="true" /> marks a configuration that
-        cannot be timed yet: some of its kernel measurements are missing, or the
-        simulator cannot build it.
+        <CircleDashed size={14} aria-hidden="true" /> marks a picked configuration
+        that cannot be timed yet: some of its kernel measurements are missing, or
+        the simulator cannot build it.
       </p>
     </section>
   );

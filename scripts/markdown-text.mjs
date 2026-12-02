@@ -26,8 +26,13 @@ export const axesText = (axes) =>
   axes
     .map((axis) => `${code(axis.name)} ${join(axis.values.map(axisValue))}`)
     .join("; ");
+/* The constraints that keep a preset's configurations among its axes'
+   combinations, or null when every combination is one. */
+export const constraintsText = (constraints) =>
+  constraints?.length ? `kept where ${join(constraints.map(code))}` : null;
 
 /* Whether a Models member can be timed: the simulator built it and every
-   kernel it calls is measured (modelData.js `predictable`). */
+   kernel it calls is measured, as the Models page's blockedReason
+   (modelData.js) reads it. */
 export const predictable = (member) =>
   !member.error && member.missing != null && !Object.keys(member.missing).length;

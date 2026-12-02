@@ -7,10 +7,10 @@ import {
   paramValue,
   paramsText,
   predict,
-  predictable,
   sameValue,
   sectionName,
 } from "./modelData";
+import { presetMembers } from "./presetSpace";
 import { presetCheckpoint, shortGpu } from "../kernels/kernelData";
 import { ReadMoreButton, ResultOverlay } from "./ReadMore";
 import { Pending } from "./TreeParts";
@@ -24,7 +24,9 @@ import s from "./Models.module.css";
 
    The editor follows the member's prediction shape (`member.predict`: the
    selector, its data-parallel groups, a speculative member's verify width)
-   and the fields /models gives each selector (`caseFields`). */
+   and the fields /models gives each selector (`caseFields`). A speculative
+   member also takes the share of drafted tokens a verify step accepts, and
+   the answer adds tokens accepted per step and decode TPOT. */
 export function LivePredict({
   preset,
   member,
@@ -52,8 +54,8 @@ export function LivePredict({
     blocked = [
       "This configuration cannot be timed yet",
       <p key="m">
-        {reason}. Predictions use measurements only; pick a configuration without
-        the dashed mark above.
+        {reason}. Predictions use measurements only; pick another configuration
+        above.
       </p>,
     ];
   else if (shape?.problem)
@@ -173,6 +175,21 @@ const defaultBatch = (limit) => ({
 // reader would wait on.
 const MAX_REQUESTS = 100_000;
 const WHOLE = /^\d+$/;
+const PERCENT = /^\d+(\.\d+)?$/;
+// A speculative member's default share of drafted tokens accepted, in percent.
+const DEFAULT_ACCEPTED = "50";
+
+/* The accepted share of drafts, typed as a percentage, as the fraction
+   `accepted_draft_fraction` takes, or why it is not one. */
+export function parseAccepted(text) {
+  const trimmed = text.trim();
+  if (!PERCENT.test(trimmed) || Number(trimmed) > 100)
+    return {
+      problem:
+        "The share of drafted tokens accepted is a percentage from 0 to 100.",
+    };
+  return { value: Number(trimmed) / 100 };
+}
 
 /* The batch as one case of the member's selector, or why it is not one yet. */
 function toCase(groups, shape, queryWidth) {
@@ -234,6 +251,8 @@ function Workbench({
   const limit = info.max_model_len ?? null;
   const queryWidth = info.query_width ?? null;
   const plan = batch ?? defaultBatch(limit);
+  const acceptedText = plan.accepted ?? DEFAULT_ACCEPTED;
+  const accepted = queryWidth != null ? parseAccepted(acceptedText) : null;
   const groups = Array.from(
     { length: groupCount },
     (_, index) => (plan.mirror ? plan.groups[0] : plan.groups[index]) ?? newGroup(),
@@ -253,9 +272,16 @@ function Workbench({
     () => toCase(JSON.parse(groupsText), shape, queryWidth),
     [groupsText, shape, queryWidth],
   );
-  const body = shaped.case
-    ? { preset: preset.id, params: member.params, cases: [shaped.case] }
-    : null;
+  const problem = shaped.problem ?? accepted?.problem;
+  const body =
+    shaped.case && !accepted?.problem
+      ? {
+          preset: preset.id,
+          params: member.params,
+          cases: [shaped.case],
+          ...(accepted ? { accepted_draft_fraction: accepted.value } : {}),
+        }
+      : null;
   const { result, failure, busy, retry } = usePrediction(body, onTimes, onPending);
   const tokens = shape.mode === "tokens";
 
@@ -276,8 +302,8 @@ function Workbench({
             {queryWidth != null && (
               <>
                 {" · "}
-                verify width {queryWidth}{" "}
-                <span className={s.soft}>(draft tokens + 1)</span>
+                {queryWidth - 1} drafted tokens per request{" "}
+                <span className={s.soft}>(verify width {queryWidth})</span>
               </>
             )}
           </p>
@@ -335,6 +361,15 @@ function Workbench({
             onChange={setGroup}
             limit={limit}
             fields={shape.fields}
+            accepted={
+              queryWidth != null && (
+                <AcceptedField
+                  value={acceptedText}
+                  invalid={Boolean(accepted?.problem)}
+                  onChange={(text) => edit({ accepted: text })}
+                />
+              )
+            }
             label={
               groupCount === 1
                 ? null
@@ -347,7 +382,7 @@ function Workbench({
       </div>
       <Result
         selector={info.selector}
-        shaped={shaped}
+        shaped={problem ? { problem } : shaped}
         result={result}
         failure={failure}
         busy={busy}
@@ -377,7 +412,8 @@ function requestCount(group) {
 /* Times `body` whenever it changes, 150 ms after the last edit; a newer
    edit cancels the request still in flight. Each section's tree, as the
    Analyzer gives it, goes to `onTimes`: { section: nodes }, with the
-   Analyzer's kernel ranking of the batch (`kernel_time_share`). From the edit
+   Analyzer's kernel ranking of the batch (`kernel_time_share`) and the
+   answer's sections (their `limits` feed By kernel gap). From the edit
    until the answer the old answer is dropped and `onPending` says the
    tree's times are stale. */
 function usePrediction(body, onTimes, onPending) {
@@ -397,13 +433,14 @@ function usePrediction(body, onTimes, onPending) {
     const timer = setTimeout(async () => {
       try {
         const answer = await predict(JSON.parse(text), controller.signal);
-        const sections = answer.cases[0].sections;
-        setState({ result: { sections } });
+        const { sections, speculative } = answer.cases[0];
+        setState({ result: { sections, speculative } });
         onTimes(
           Object.fromEntries(
             sections.map(({ section, nodes }) => [section, nodes]),
           ),
           answer.kernel_time_share,
+          sections,
         );
         onPending(false);
       } catch (error) {
@@ -421,7 +458,7 @@ function usePrediction(body, onTimes, onPending) {
   return { ...state, retry: () => setAttempt((n) => n + 1) };
 }
 
-function GroupEditor({ group, onChange, limit, fields, label }) {
+function GroupEditor({ group, onChange, limit, fields, label, accepted }) {
   const verify = fields.decode.name === "decode_requests";
   const setRow = (list, index, row) =>
     onChange({
@@ -504,6 +541,7 @@ function GroupEditor({ group, onChange, limit, fields, label }) {
           <Plus size={16} aria-hidden="true" />
           Add decodes
         </button>
+        {accepted}
       </fieldset>
       <div className={s.presets} aria-label="Example batches" role="group">
         <span>Start from</span>
@@ -535,6 +573,33 @@ function TokensEditor({ group, onChange, field }) {
         </div>
       </fieldset>
     </div>
+  );
+}
+
+/* A speculative member's share of drafted tokens a verify step accepts, in
+   percent: every decode request in the batch is taken to accept that share. */
+function AcceptedField({ value, invalid, onChange }) {
+  const id = useId();
+  return (
+    <label
+      className={`${s.field} ${s.acceptedField}`}
+      htmlFor={id}
+      title="The average share of each request's drafted tokens one verify step accepts, the same for every decode request in the batch. Not the Serving run's per-position acceptance."
+    >
+      <span>Drafted tokens accepted</span>
+      <span className={s.percentInput}>
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => onChange(event.target.value.replace(/[%\s]/g, ""))}
+        />
+        <span aria-hidden="true">%</span>
+      </span>
+    </label>
   );
 }
 
@@ -573,6 +638,13 @@ function RemoveButton({ label, onClick }) {
 
 /* ---------- The answer ---------- */
 
+// The decode requests a batch holds, over the groups it times.
+const decodeCount = (groups, groupCount) =>
+  groups
+    .slice(0, groupCount)
+    .flatMap((g) => g.decodes)
+    .reduce((sum, d) => sum + Number(d.count || 0), 0);
+
 function batchText(groups, groupCount, tokens) {
   const all = groups.slice(0, groupCount);
   if (tokens) {
@@ -582,9 +654,7 @@ function batchText(groups, groupCount, tokens) {
   }
   const prefills = all.flatMap((g) => g.prefills);
   const appended = prefills.reduce((sum, p) => sum + Number(p.append || 0), 0);
-  const decodes = all
-    .flatMap((g) => g.decodes)
-    .reduce((sum, d) => sum + Number(d.count || 0), 0);
+  const decodes = decodeCount(groups, groupCount);
   const parts = [];
   if (prefills.length)
     parts.push(
@@ -622,6 +692,7 @@ function Result({
   onPick,
 }) {
   const sections = !shaped.problem && !failure ? result?.sections : null;
+  const speculative = sections ? result?.speculative : null;
   // One section is one time. Layer-wise sections (an FFN side's blocks)
   // are each one block's, so they are listed, not added up.
   const single = sections?.length === 1 ? sections[0] : null;
@@ -672,6 +743,9 @@ function Result({
             )}
           </strong>
         )}
+        {speculative && !busy && !shaped.problem && (
+          <Speculative speculative={speculative} />
+        )}
         {shaped.problem ? (
           <p>{shaped.problem}</p>
         ) : (
@@ -717,6 +791,67 @@ function Result({
   );
 }
 
+/* What one verify step yields each decode request at the accepted share:
+   tokens per step, decode TPOT (the iteration's time over them) and the
+   decode tokens per second they give, per request and for the batch. The
+   explanation sits behind a small "?" that opens on hover or focus. */
+function Speculative({ speculative }) {
+  const { draft_tokens, accepted_draft_fraction, tokens_per_step, decode_tpot_ms } =
+    speculative;
+  // A batch with no decode request gains nothing from speculation: show none of it.
+  if (decode_tpot_ms == null) return null;
+  const percent = `${+(accepted_draft_fraction * 100).toFixed(1)}%`;
+  const perRequest = 1000 / decode_tpot_ms;
+  const rate = (value) =>
+    value.toLocaleString("en-US", { maximumFractionDigits: value < 100 ? 1 : 0 });
+  return (
+    <dl className={s.sectionTimes} data-speculative="">
+      <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
+        <dt>
+          Tokens accepted per step{" "}
+          <span className={s.hint}>
+            <button
+              type="button"
+              className={s.hintButton}
+              aria-label="What these mean"
+            >
+              ?
+            </button>
+            <span className={s.hintTip} role="tooltip">
+              Each decode request drafts {draft_tokens} tokens; the target checks
+              them in one pass over {draft_tokens + 1} positions (the verify width).
+              <br />
+              <b>Tokens accepted per step</b>: tokens a decode request gains per
+              pass on average (its own token plus the accepted drafts), 1 +{" "}
+              {percent} × {draft_tokens}.
+              <br />
+              <b>Decode TPOT</b>: iteration time ÷ tokens accepted per step.
+              Prefills in the batch lengthen the iteration and raise it.
+              <br />
+              <b>Interactivity</b>: one decode request's output speed, 1 ÷ TPOT.
+            </span>
+          </span>
+        </dt>
+        <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
+      </div>
+      <div
+        title={`${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens accepted per step`}
+      >
+        <dt>Decode TPOT</dt>
+        <dd data-ms={decode_tpot_ms}>
+          {formatMs(decode_tpot_ms)} <span>ms</span>
+        </dd>
+      </div>
+      <div title={`${perRequest} tokens/s: one decode request's output speed`}>
+        <dt>Interactivity</dt>
+        <dd data-rate={perRequest}>
+          {rate(perRequest)} <span>tokens/s</span>
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 /* Read more: the batch predicted again with `analyze`, so the data service
    keeps the Analyzer's view of it, and opened in the full result pages. A
    batch already opened is not predicted again. Live edits never analyze. */
@@ -759,14 +894,17 @@ function PredictReadMore({ body, name }) {
 }
 
 /* A rejected batch, in the service's words. One longer than the member's
-   max_model_len offers the members of the preset that go further. */
+   max_model_len offers the members of the preset that go further. Whether
+   such a member can be timed is known only once its tree loads, so the
+   offer promises the longer limit, not a prediction; the picked member says
+   if it cannot be timed yet. */
 function Failure({ failure, retry, preset, member, onPick }) {
   const reason = failure.reason ?? failure.message;
   const limit = failure.detail?.too_long?.max_model_len;
   const axis = preset.axes.find((a) => a.name === "max_model_len");
   if (limit != null && axis) {
     const others = preset.axes.filter((a) => a !== axis).map((a) => a.name);
-    const larger = preset.members.filter(
+    const larger = presetMembers(preset).filter(
       (m) =>
         Number(m.params.max_model_len) > limit &&
         others.every((name) => sameValue(m.params[name], member.params[name])),
@@ -782,7 +920,10 @@ function Failure({ failure, retry, preset, member, onPick }) {
           <p className={s.failureText}>{reason}</p>
           {larger.length ? (
             <>
-              <p>Pick a configuration that goes further, or shorten the request:</p>
+              <p>
+                Shorten the request, or open a configuration that allows longer
+                ones (it says whether it can be timed yet):
+              </p>
               <div className={s.suggestions}>
                 {larger.map((m) => (
                   <button
@@ -791,9 +932,6 @@ function Failure({ failure, retry, preset, member, onPick }) {
                     onClick={() => onPick(m.params)}
                   >
                     <code>max_model_len</code> {paramValue(m.params.max_model_len)}
-                    {!predictable(m) && (
-                      <span className={s.soft}> (cannot be timed yet)</span>
-                    )}
                   </button>
                 ))}
               </div>
@@ -821,7 +959,7 @@ function Failure({ failure, retry, preset, member, onPick }) {
         <p className={s.predictStatusTitle}>{title}</p>
         <p className={s.failureText}>
           {failure.status === 409
-            ? "Some of its kernels are not measured. Pick a configuration without the dashed mark above."
+            ? "Some of its kernels are not measured. Pick another configuration above."
             : reason}
         </p>
         {failure.status !== 400 && failure.status !== 409 && (

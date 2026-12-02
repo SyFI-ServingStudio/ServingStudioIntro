@@ -30,7 +30,7 @@ const GROWTH_NOTE = {
    request's state cost; then one decoding request at a context the reader
    slides to, part by part, with where each part sits on the GPUs. The
    Models page shows it; there is no worker yet, so vLLM's overhead, the
-   budget and concurrency are the Simulate page's. */
+   budget and concurrency are the Serving run view's. */
 export function KvLayout({ kv, partitions, maxModelLen }) {
   const gpus = Math.max(1, kv.attention_shards);
   const stops = lengthStops(maxModelLen ?? DEFAULT_LONGEST);
@@ -52,7 +52,8 @@ export function KvLayout({ kv, partitions, maxModelLen }) {
     <section className={s.card} aria-labelledby="kv-layout-title">
       <h2 id="kv-layout-title">KV cache</h2>
       <p className={s.lead}>
-        What one request keeps between decoding steps, in the model's own bytes.
+        What one request keeps between decoding steps: each part's own bytes, at the
+        precision it is stored in.
         {gpus > 1 ? (
           <>
             {" "}
@@ -108,8 +109,8 @@ export function KvLayout({ kv, partitions, maxModelLen }) {
         {adds && <>{adds} </>}
         {adds ? "That, a" : "A"} prefill chunk in each window and prefix caching's
         extra copy of a reusable state are what the server adds on top; how many
-        requests fit depends on the memory it leaves for this cache. The Simulate
-        page charges all of it for each deployment.
+        requests fit depends on the memory it leaves for this cache. A deployment's
+        Serving run view charges all of it.
       </p>
     </section>
   );
@@ -265,11 +266,23 @@ function SizeTable({ sizes, gpus }) {
   );
 }
 
+/* A part's name, with whose KV it is when not the target's alone. */
+function PartName({ row }) {
+  return (
+    <>
+      <code>{row.name}</code>
+      {row.model && <small className={s.model}>{row.model}</small>}
+    </>
+  );
+}
+
 /* One request at the picked length, part by part: what each part holds,
-   where it sits on the GPUs, its three sizes and whether a later request
-   can reuse it. */
+   how it is stored, where it sits on the GPUs, its three sizes and whether
+   a later request can reuse it. */
 function PartsAtLength({ sizes, gpus, tokens }) {
-  const parts = sizes.rows.length > 1;
+  const rows = sizes.rows;
+  const parts = rows.length > 1;
+  const stored = rows.some((row) => row.precision);
   return (
     <div className={s.scroll}>
       <table className={`${s.table} ${s.wide}`}>
@@ -277,6 +290,7 @@ function PartsAtLength({ sizes, gpus, tokens }) {
           <tr>
             <th scope="col">Part</th>
             <th scope="col">At {tokens.toLocaleString("en-US")} tokens</th>
+            {stored && <th scope="col">Stored as</th>}
             {gpus > 1 && <th scope="col">On the GPUs</th>}
             <SizeHeads gpus={gpus} />
             <th scope="col" className={s.layout}>
@@ -285,11 +299,11 @@ function PartsAtLength({ sizes, gpus, tokens }) {
           </tr>
         </thead>
         <tbody>
-          {sizes.rows.map((row, index) => (
+          {rows.map((row, index) => (
             <tr key={row.name}>
               <th scope="row">
                 {parts && <i data-tone={index % TONES} aria-hidden="true" />}
-                <code>{row.name}</code>
+                <PartName row={row} />
               </th>
               <td title={GROWTH_NOTE[row.kind]}>
                 {row.holds}
@@ -298,6 +312,7 @@ function PartsAtLength({ sizes, gpus, tokens }) {
                   {gpus > 1 && " per GPU"}
                 </small>
               </td>
+              {stored && <td className={s.precision}>{row.precision ?? "-"}</td>}
               {gpus > 1 && <td>{placementWords(row.placement, gpus)}</td>}
               <SizeCells size={row} gpus={gpus} strong />
               <td className={s.layout}>{row.reusable ? "Yes" : "No"}</td>
@@ -309,6 +324,7 @@ function PartsAtLength({ sizes, gpus, tokens }) {
             <tr>
               <th scope="row">Total</th>
               <td />
+              {stored && <td />}
               {gpus > 1 && <td />}
               <SizeCells size={sizes.total} gpus={gpus} strong />
               <td className={s.layout} />
@@ -581,6 +597,7 @@ function LayoutTable({ kv }) {
   const engine = engineText(kv);
   const overhead = rows.some((row) => row.overhead);
   const placed = rows.every((row) => row.placement);
+  const stored = rows.some((row) => row.precision);
   return (
     <>
       <table className={s.table}>
@@ -591,6 +608,7 @@ function LayoutTable({ kv }) {
             <th scope="col" className={s.num}>
               Bytes per GPU
             </th>
+            {stored && <th scope="col">Stored as</th>}
             {overhead && <th scope="col">vLLM adds</th>}
             <th scope="col">Prefix reuse</th>
             {placed && <th scope="col">On its GPUs</th>}
@@ -600,10 +618,11 @@ function LayoutTable({ kv }) {
           {rows.map((row) => (
             <tr key={row.name}>
               <th scope="row">
-                <code>{row.name}</code>
+                <PartName row={row} />
               </th>
               <td title={GROWTH_NOTE[row.kind]}>{row.grows}</td>
               <td className={s.num}>{row.bytes}</td>
+              {stored && <td className={s.precision}>{row.precision ?? "-"}</td>}
               {overhead && <td>{row.overhead || "-"}</td>}
               <td>{row.reusable ? "Yes" : "No"}</td>
               {placed && <td>{row.placement}</td>}

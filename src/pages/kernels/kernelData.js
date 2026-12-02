@@ -11,8 +11,9 @@ export const apiUrl = (path) =>
   new URL(`${API_BASE}/${path}`, window.location.origin).href;
 
 /* One request per path, shared by every page that asks. A failed request
-   rejects with the service's message; a detail that is an object (a query the
-   service will not guess at, with the valid choices) rides on the error. */
+   rejects with the service's message; a detail that is an object (a query
+   that names no member, with the preset's axes and constraints) rides on the
+   error. */
 const cache = new Map();
 export function load(path) {
   if (!cache.has(path)) {

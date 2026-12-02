@@ -6,11 +6,22 @@
    its own page per detail.
 
    Everything comes from the public API, read once per build by
-   scripts/agent-content.mjs: `/kernels/{kind}` per kind, and one member's
-   `/models/{checkpoint}/{arch}/tree` per deployment. Wording is the API's
-   own fields; this file only arranges them. */
+   scripts/agent-content.mjs: `/kernels/{kind}` per kind, and per deployment
+   the tree of its default configuration, `/models/{checkpoint}/{arch}/tree`.
+   /models describes a deployment by its parameters (axes and constraints),
+   not configuration by configuration, so a page names the space and shows
+   one configuration. Wording is the API's own fields; this file only
+   arranges them. */
 
-import { code, join, plural, predictable, text } from "./markdown-text.mjs";
+import {
+  axisValue,
+  code,
+  join,
+  plural,
+  predictable,
+  text,
+} from "./markdown-text.mjs";
+import { RUN_VIEW, simsForArch } from "../src/pages/models/servingRun.js";
 
 // Requests in flight at once while reading the per-kind and per-tree routes.
 const DETAIL_CONCURRENCY = 6;
@@ -50,17 +61,12 @@ const queryString = (params) =>
     Object.entries(params).map(([name, value]) => [name, String(value)]),
   ).toString();
 
-/* The member a deployment page shows the kernels of: the first that can be
-   timed, else the first the simulator built, else none. */
-export const shownMember = (preset) =>
-  preset.members.find(predictable) ??
-  preset.members.find((member) => !member.error) ??
-  null;
-
-/* A `GET /predict` link that times one small batch on `member`: eight decode
-   requests at 4,096 tokens of context (less when the member holds less), in
-   the member's case form, every value spelled as the route reads it. Null for
-   a case form the route cannot spell from a query string. */
+/* A `GET /predict` link that times one small batch on `member` (its tree:
+   `params` and `predict`): eight decode requests at 4,096 tokens of context
+   (less when the member holds less), in the member's case form, every value
+   spelled as the route reads it; a speculative member's also assumes half
+   its drafts accepted. Null for a case form the route cannot spell
+   from a query string. */
 export const predictUrl = (apiBase, presetId, member) => {
   const shape = member.predict;
   if (!shape) return null;
@@ -68,11 +74,15 @@ export const predictUrl = (apiBase, presetId, member) => {
   let fields;
   if (shape.selector === "iter" || shape.selector === "attn")
     fields = { decode_count: 8, average_decode_length: context };
-  else if (shape.selector === "speculative_iter") {
-    const width = shape.query_width;
-    const kv = Math.max(width, context);
-    fields = { decode_requests: Array(8).fill(`${kv}:${width}`).join(",") };
-  } else if (shape.selector === "ffn")
+  else if (shape.selector === "speculative_iter")
+    // Each request at the full verify width; half the drafts accepted gives
+    // the answer's decode TPOT.
+    fields = {
+      decode_count: 8,
+      average_decode_length: Math.max(shape.query_width, context),
+      accepted_draft_fraction: 0.5,
+    };
+  else if (shape.selector === "ffn")
     fields = { tokens_per_group: Array(shape.groups).fill(8).join(",") };
   else return null;
   return `${apiBase}/predict?${queryText({ preset: presetId, ...member.params, ...fields })}`;
@@ -105,8 +115,8 @@ export const treeUrl = (apiBase, presetId, params) => {
   return `${apiBase}/models/${presetPath(presetId)}/tree${query ? `?${query}` : ""}`;
 };
 
-/* Every documented kind's `/kernels/{kind}` and every deployment's shown
-   member's tree. Any failure rejects, naming the URL. */
+/* Every documented kind's `/kernels/{kind}` and the tree of every
+   deployment's `default` configuration. Any failure rejects, naming the URL. */
 export async function fetchDetails(apiBase, catalogs, fetchImplementation = fetch) {
   const kinds = catalogs.kernels.kernels.filter((kernel) => kernel.documented);
   const kernelDetails = await mapWithConcurrency(
@@ -121,12 +131,9 @@ export async function fetchDetails(apiBase, catalogs, fetchImplementation = fetc
   const presets = catalogs.models.checkpoints.flatMap(
     (checkpoint) => checkpoint.presets,
   );
-  const trees = await mapWithConcurrency(presets, DETAIL_CONCURRENCY, (preset) => {
-    const member = shownMember(preset);
-    return member
-      ? fetchJson(treeUrl(apiBase, preset.id, member.params), fetchImplementation)
-      : null;
-  });
+  const trees = await mapWithConcurrency(presets, DETAIL_CONCURRENCY, (preset) =>
+    fetchJson(treeUrl(apiBase, preset.id, preset.default), fetchImplementation),
+  );
   return {
     kernels: new Map(
       kinds.map((kernel, index) => [kernel.kind, kernelDetails[index]]),
@@ -294,6 +301,59 @@ const paramsText = (params) =>
         .join(", ")
     : "(none)";
 
+/* A deployment's configurations as /models describes them: the axes and
+   their values, the derived names and constraints that keep a combination,
+   how many there are and can be timed, then the default configuration as its
+   tree gives it. */
+function configurationsText(preset, tree, links) {
+  const lines = [];
+  const count = `${plural(preset.configurations, "configuration")}, ${preset.predictable ?? "?"} of which can be timed`;
+  if (!preset.axes.length) lines.push(`The preset has one configuration (${count}).`);
+  else {
+    lines.push(
+      `The preset sweeps ${join(preset.axes.map((axis) => code(axis.name)))}; a configuration (member) is one value of each${preset.constraints?.length ? " that every constraint below keeps" : ""}: ${count}.`,
+      "",
+      table(
+        ["Parameter", "Values"],
+        preset.axes.map((axis) => [
+          code(axis.name),
+          join(axis.values.map(axisValue)),
+        ]),
+      ),
+    );
+    const derived = Object.entries(preset.derived ?? {});
+    if (derived.length)
+      lines.push(
+        "",
+        "Derived from them:",
+        "",
+        ...derived.map(([name, expression]) => `- ${code(name)} = ${code(expression)}`),
+      );
+    if (preset.constraints?.length)
+      lines.push(
+        "",
+        "Constraints, Python expressions over the parameters, a row's fields and the derived names:",
+        "",
+        ...preset.constraints.map((expression) => `- ${code(expression)}`),
+      );
+  }
+  if (tree)
+    lines.push(
+      "",
+      `The default configuration, ${paramsText(tree.params)}: ${join(
+        [
+          tree.gpus_per_replica != null && `${plural(tree.gpus_per_replica, "GPU")} per replica`,
+          tree.predict && `case form ${code(tree.predict.selector)}`,
+          tree.predict?.groups != null && plural(tree.predict.groups, "group"),
+          tree.predict?.max_model_len != null &&
+            `max_model_len ${tree.predict.max_model_len.toLocaleString("en-US")}`,
+          `can be timed: ${memberStatus(tree)}`,
+        ].filter(Boolean),
+      )}. Another configuration's GPUs, case form and status are its tree's: ${links.api}/models/${preset.id}/tree with each parameter in the query.`,
+    );
+  return lines;
+}
+
 function memberStatus(member) {
   if (member.error) return `cannot build: ${member.error}`;
   if (member.missing == null) return "not checked yet";
@@ -319,41 +379,17 @@ export function renderDeploymentPage({
     "",
     "## Configurations",
     "",
-    preset.axes.length
-      ? `The preset sweeps ${join(preset.axes.map((axis) => code(axis.name)))}; each configuration (member) is one value of each.`
-      : "The preset has one configuration.",
-    "",
-    table(
-      [
-        "Parameters",
-        "GPUs per replica",
-        "Case form",
-        "Groups",
-        "max_model_len",
-        "Can be timed",
-      ],
-      preset.members.map((member) => [
-        paramsText(member.params),
-        member.gpus_per_replica,
-        member.predict ? code(member.predict.selector) : "",
-        member.predict?.groups ?? "",
-        member.predict?.max_model_len?.toLocaleString("en-US") ?? "",
-        memberStatus(member),
-      ]),
-    ),
+    ...configurationsText(preset, tree, links),
   ];
 
-  const selectors = [
-    ...new Set(
-      preset.members.map((member) => member.predict?.selector).filter(Boolean),
-    ),
-  ];
-  const example = shownMember(preset);
+  // The default configuration's tree stands for the deployment.
+  const example = tree;
+  const selectors = tree?.predict ? [tree.predict.selector] : [];
   lines.push(
     "",
     "## Timing a batch",
     "",
-    `\`POST ${links.api}/predict\` with the preset id, one configuration's \`params\` and 1 to 64 \`cases\`. A case is \`{"groups": [...]}\`, one object per group (the table's Groups column), each with the fields of the configuration's case form. The answer gives each case's time per section and per node of its cost tree. The servingstudio-timing-predict skill walks through it: ${links.file("skills/servingstudio-timing-predict.md")}.`,
+    `\`POST ${links.api}/predict\` with the preset id, one configuration's \`params\` and 1 to 64 \`cases\`. A case is \`{"groups": [...]}\`, one object per group (the configuration's \`predict.groups\`, in its tree), each with the fields of the configuration's case form. The answer gives each case's time per section and per node of its cost tree. The servingstudio-timing-predict skill walks through it: ${links.file("skills/servingstudio-timing-predict.md")}.`,
   );
   if (example)
     lines.push(
@@ -372,13 +408,18 @@ export function renderDeploymentPage({
       "",
       `For example, configuration ${paramsText(example.params)} timing eight decoding requests: ${link}`,
     );
+  if (link && example.predict.selector === "speculative_iter")
+    lines.push(
+      "",
+      `Each decoding request verifies the preset's ${example.predict.query_width - 1} drafted tokens. \`accepted_draft_fraction\` (0 to 1, default 0.5) is the average share of them a verify step accepts; each case's \`speculative\` then gives \`tokens_per_step\` (1 + fraction × drafts) and \`decode_tpot_ms\` (the iteration's time over it). It is not \`/simulate\`'s \`accept_rate\`, a per-position conditional chance.`,
+    );
   const sizing = example ? attentionUrl(links.api, preset.id, example) : null;
   if (sizing)
     lines.push(
       "",
       "## KV cache at a context length",
       "",
-      `\`GET ${links.api}/attention\` with \`preset\`, each parameter and \`tokens\` gives what one request of that context holds in the KV cache, part by part, each size three ways: \`one_copy\` (stored once), \`per_gpu\` (one GPU of the KV partition) and \`partition\` (over it, copies included). For example, configuration ${paramsText(example.params)} at ${Math.min(8192, example.predict.max_model_len ?? 8192).toLocaleString("en-US")} tokens: ${sizing}`,
+      `\`GET ${links.api}/attention\` with \`preset\`, each parameter and \`tokens\` gives what one request of that context holds in the KV cache, part by part, each size three ways: \`one_copy\` (stored once), \`per_gpu\` (one GPU of the KV partition) and \`partition\` (over it, copies included). Each part also gives its \`precision\` (how its bytes are stored, with a \`label\`) and its \`model\` (\`target\`, \`draft\` or \`target_and_draft\`). Every part counts in the totals, draft parts included; \`overhead.stored_in\` says where the engine keeps a part (\`shared_pool\`, \`own_pool\` or \`preallocated_slots\`), which is engine information, not the model's. For example, configuration ${paramsText(example.params)} at ${Math.min(8192, example.predict.max_model_len ?? 8192).toLocaleString("en-US")} tokens: ${sizing}`,
     );
   for (const selector of selectors) {
     const fields = caseFields?.[selector]?.groups ?? [];
@@ -402,7 +443,7 @@ export function renderDeploymentPage({
   if (tree?.sections?.length) {
     lines.push(
       "",
-      `## Kernels of configuration ${paramsText(tree.params ?? example?.params ?? {})}`,
+      `## Kernels of configuration ${paramsText(tree.params ?? {})}`,
       "",
       "Each section's leaf slots, in order: the kernel kind each calls and the backends measured for it. Other configurations share the shape but not every size.",
     );
@@ -423,18 +464,20 @@ export function renderDeploymentPage({
     }
   }
 
-  const simulations = simulationPresets.filter((simulation) =>
-    Object.values(simulation.pools).some((pool) => pool.arch_preset === preset.id),
-  );
+  const simulations = simsForArch(simulationPresets, preset.id);
+  lines.push("", "## Serving runs", "");
   if (simulations.length)
     lines.push(
-      "",
-      "## Simulations that run it",
+      `The deployment's Serving run view (${links.page("models", { preset: preset.id, view: RUN_VIEW })}) runs a whole workload through it: \`POST ${links.apiPath}/simulate\` with one of these serving setups as its \`preset\`. The [Models page](${links.file("models.md")}) lists the workloads and upload formats a run takes.`,
       "",
       ...simulations.map(
         (simulation) =>
-          `- [${code(simulation.id)}](${links.page("simulate", { preset: simulation.id })}): ${simulation.deployment} deployment, ${plural(simulation.members.length, "configuration")}`,
+          `- [${code(simulation.id)}](${links.page("models", { preset: preset.id, view: RUN_VIEW, sim: simulation.id })}): ${simulation.deployment} deployment; ${join(Object.entries(simulation.pools).map(([role, pool]) => `${role} worker ${code(pool.worker)}`))}; ${plural(simulation.configurations, "configuration")}`,
       ),
+    );
+  else
+    lines.push(
+      "No serving setup runs this deployment yet, so it has no serving run. `POST /predict` times its iterations.",
     );
   lines.push(
     "",

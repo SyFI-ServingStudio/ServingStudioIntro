@@ -3,13 +3,14 @@
    so its HTML alone says nothing. At build time this plugin writes
 
    - each page of PAGES as Markdown (`index.md`, `features.md`, …,
-     `models.md`, `kernels.md`, `simulate.md`), and the same text as HTML
+     `models.md`, `kernels.md`), and the same text as HTML
      inside the page's #root, with a `rel="alternate"` link to the Markdown
      (static-markup.mjs). A browser that runs scripts never shows that text:
      a `(scripting: enabled)` media query hides it, and React replaces
      #root's children on its first render anyway. The Overview, Features,
      Architecture and Blog text is the App itself, rendered at build time
-     (prerender-pages.mjs); the Models, Kernels and Simulate lists come from
+     (prerender-pages.mjs); the Models (with its serving runs) and Kernels
+     lists come from
      ServingStudio Sim's public API;
    - one page per kernel kind and per model deployment
      (agent-detail-pages.mjs), since `kernels.html?kind=…` is the list page's
@@ -41,18 +42,22 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { readBlogPosts } from "./blog-content.mjs";
 import {
+  attentionUrl,
   deploymentPagePath,
   fetchDetails,
   fetchJson,
   kernelPagePath,
   renderDeploymentPage,
+  predictUrl,
   renderKernelPage,
 } from "./agent-detail-pages.mjs";
 import { htmlToMarkdown, prerenderPages } from "./prerender-pages.mjs";
+import { archOfSim, RUN_VIEW } from "../src/pages/models/servingRun.js";
 import { injectStaticContent } from "./static-markup.mjs";
 import {
   axesText,
   code,
+  constraintsText,
   join,
   plural,
   predictable,
@@ -78,34 +83,32 @@ const CATALOG_ROUTES = {
 };
 
 /* Each catalog page: its file, its PageHero title and description (copied
-   from ModelCatalog.jsx, KernelCatalog.jsx and Simulate.jsx), the skill its
-   hero links, and the Markdown body built from the catalogs. */
+   from ModelCatalog.jsx and KernelCatalog.jsx), the skills its views link,
+   and the Markdown body built from the catalogs. The Models page holds the
+   serving runs too: each deployment's Serving run view (once simulate.md). */
 const CATALOG_PAGES = [
   {
     id: "models",
     title: "Models",
     description:
-      "Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together, then time a batch of your own.",
-    skill: "servingstudio-timing-predict",
-    render: (catalogs, links) => modelsBody(catalogs, links),
+      "Each model runs as an execution graph, which the simulator costs as a tree of measured kernels. Pick a model and how it is deployed to see how an iteration's time is put together and time a batch of your own, or run a whole serving workload through it.",
+    skills: ["servingstudio-timing-predict", "servingstudio-simulate"],
+    render: (catalogs, links) =>
+      `${modelsBody(catalogs, links)}\n\n${servingRunsBody(catalogs, links)}`,
   },
   {
     id: "kernels",
     title: "Kernel Library",
     description:
       "Explore measured GPU performance across the kernels, shapes, and backends that power LLM serving.",
-    skill: "servingstudio-kernel-performance",
+    skills: ["servingstudio-kernel-performance"],
     render: (catalogs, links) => kernelsBody(catalogs, links),
   },
-  {
-    id: "simulate",
-    title: "Simulate",
-    description:
-      "Send traffic to a deployment and read the latency and throughput its clients would see.",
-    skill: "servingstudio-simulate",
-    render: (catalogs, links) => simulateBody(catalogs, links),
-  },
 ];
+
+/* A deployment's Serving run view with one serving setup picked. */
+export const servingRunPage = (links, sim) =>
+  links.page("models", { preset: archOfSim(sim), view: RUN_VIEW, sim: sim.id });
 
 /* ---------- Reading the API ---------- */
 
@@ -134,7 +137,7 @@ export async function fetchCatalogs(apiBase, fetchImplementation = fetch) {
 
 function modelsBody({ models }, links) {
   const lines = [
-    `ServingStudio publishes ${plural(models.checkpoints.length, "model")}. Each is listed with its deployments (public presets): how the model is split over GPUs, the GPU, the parameters the preset sweeps, and how many of its configurations could be timed when this text was generated. On the interactive page, a deployment shows its cost tree and times a batch you give it (\`POST ${links.apiPath}/predict\`; one batch is also a link, \`GET ${links.apiPath}/predict\`, whose form each deployment's Markdown page gives). \`GET ${links.apiPath}/attention\` sizes one request's KV cache at a context length; each deployment's Markdown page has a ready link.`,
+    `ServingStudio publishes ${plural(models.checkpoints.length, "model")}. Each is listed with its deployments (public presets): how the model is split over GPUs, the GPU, the parameters the preset sweeps, and how many of its configurations could be timed when this text was generated. On the interactive page, a deployment shows its cost tree and times a batch you give it (\`POST ${links.apiPath}/predict\`; one batch is also a link, \`GET ${links.apiPath}/predict\`, whose form each deployment's Markdown page gives). \`GET ${links.apiPath}/attention\` sizes one request's KV cache at a context length; each deployment's Markdown page has a ready link. A deployment's Serving run view instead runs a whole workload through it; see "Serving runs" below.`,
   ];
   for (const checkpoint of models.checkpoints) {
     lines.push(
@@ -146,12 +149,12 @@ function modelsBody({ models }, links) {
     );
     if (!checkpoint.presets.length) lines.push("No public deployment yet.");
     for (const preset of checkpoint.presets) {
-      const timed = preset.members.filter(predictable).length;
       const details = [
         code(preset.id),
         preset.gpu,
         preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-        `${timed} of ${plural(preset.members.length, "configuration")} can be timed`,
+        constraintsText(preset.constraints),
+        `${preset.predictable ?? "?"} of ${plural(preset.configurations, "configuration")} can be timed`,
       ].filter(Boolean);
       lines.push(
         `- [${text(preset.arch_name ?? preset.arch)}](${links.page("models", { preset: preset.id })}): ${details.join("; ")}; details: [Markdown](${links.file(deploymentPagePath(preset.id))})`,
@@ -200,7 +203,7 @@ function kernelsBody({ kernels }, links) {
   return lines.join("\n");
 }
 
-function simulateBody({ models, simulationPresets, workloads }, links) {
+function servingRunsBody({ models, simulationPresets, workloads }, links) {
   const archNames = new Map(
     models.checkpoints.flatMap((checkpoint) =>
       checkpoint.presets.map((preset) => [
@@ -223,9 +226,11 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   );
   const limits = simulationPresets.limits;
   const lines = [
-    `A simulation replays a stream of requests through one deployment and reports time to first token (TTFT), time per output token (TPOT), end-to-end latency and throughput. ${plural(presets.length, "deployment")} can be simulated. Start one with \`POST ${links.apiPath}/simulate\` and read it from \`${links.apiPath}/simulations/{simulation_id}\`. At most ${limits.max_running} simulations run at once and ${limits.max_queued} wait; a run may use up to ${limits.max_requests.toLocaleString("en-US")} requests and is stopped after ${limits.timeout_s / 60} minutes.`,
+    "## Serving runs",
     "",
-    "## Deployments",
+    `A deployment's Serving run view replays a stream of requests through it and reports time to first token (TTFT), time per output token (TPOT), end-to-end latency and throughput. A serving setup (simulation preset) names the deployment each pool runs and how its workers schedule requests; ${plural(presets.length, "serving setup")} can be simulated. Start one with \`POST ${links.apiPath}/simulate\` and read it from \`${links.apiPath}/simulations/{simulation_id}\`. At most ${limits.max_running} simulations run at once and ${limits.max_queued} wait; a run may use up to ${limits.max_requests.toLocaleString("en-US")} requests and is stopped after ${limits.timeout_s / 60} minutes.`,
+    "",
+    "### Serving setups",
   ];
   let currentCheckpoint = null;
   for (const preset of presets) {
@@ -233,7 +238,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
       currentCheckpoint = preset.checkpoint;
       lines.push(
         "",
-        `### ${text(checkpointNames.get(preset.checkpoint) ?? preset.checkpoint)}`,
+        `#### ${text(checkpointNames.get(preset.checkpoint) ?? preset.checkpoint)}`,
         "",
       );
     }
@@ -251,17 +256,18 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
       `${preset.deployment} deployment`,
       join(pools),
       preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-      plural(preset.members.length, "configuration"),
+      constraintsText(preset.constraints),
+      plural(preset.configurations, "configuration"),
       captures.length ? `captures: ${join(captures)}` : null,
     ].filter(Boolean);
     lines.push(
-      `- [${code(preset.id)}](${links.page("simulate", { preset: preset.id })}): ${details.join("; ")}`,
+      `- [${code(preset.id)}](${servingRunPage(links, preset)}): ${details.join("; ")}`,
     );
   }
 
   lines.push(
     "",
-    "## Workloads",
+    "### Workloads",
     "",
     "A simulation's requests come from one of three sources:",
     "",
@@ -271,7 +277,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   for (const generator of workloads.sources.generated?.generators ?? []) {
     lines.push(
       "",
-      `### Generator ${code(generator.name)}`,
+      `#### Generator ${code(generator.name)}`,
       "",
       `${text(generator.about)}. Arguments:`,
       "",
@@ -285,7 +291,7 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
   if (upload) {
     lines.push(
       "",
-      "### Upload formats",
+      "#### Upload formats",
       "",
       `An uploaded CSV may be up to ${Math.round(upload.max_bytes / 1024)} KiB and is kept for ${upload.keep_s / 3600} hours.`,
       "",
@@ -313,7 +319,7 @@ export function renderCatalogPage(page, catalogs, links) {
     "",
     page.description,
     "",
-    `Interactive page: ${links.page(page.id)}. The page reads its lists from ServingStudio Sim's public API at ${links.api} (OpenAPI: ${links.api}/openapi.json). An agent can use it through the [${page.skill}](${links.skill(page.skill)}) skill.`,
+    `Interactive page: ${links.page(page.id)}. The page reads its lists from ServingStudio Sim's public API at ${links.api} (OpenAPI: ${links.api}/openapi.json). An agent can use it through the ${page.skills.map((skill) => `[${skill}](${links.skill(skill)})`).join(" and ")} ${page.skills.length === 1 ? "skill" : "skills"}.`,
   ];
   const body = catalogs
     ? [
@@ -327,12 +333,47 @@ export function renderCatalogPage(page, catalogs, links) {
   return `${[...header, "", ...body].join("\n")}\n${links.footer(`${page.id}.md`)}`;
 }
 
-/* llms.txt: the site in a few sentences of its own copy, then links. The
-   summary is index.html's meta description; the paragraph joins the Overview
-   hero (src/sections/Hero.jsx) and the Architecture hero
-   (src/pages/Architecture.jsx). Change them together. */
+/* The ready `GET` links llms.txt opens with: one batch timed and one
+   request's KV cache sized on the first deployment that can be timed, and one
+   kernel kind's measured rows. A deployment's example is its default
+   configuration's tree (`trees`, by preset id, from fetchDetails). Null
+   without the API's catalogs. */
+export function quickStart(catalogs, apiBase, trees = new Map()) {
+  if (!catalogs) return null;
+  let deployment = null;
+  for (const checkpoint of catalogs.models.checkpoints) {
+    for (const preset of checkpoint.presets) {
+      const member = trees.get(preset.id);
+      const predict = member && predictable(member) ? predictUrl(apiBase, preset.id, member) : null;
+      if (!predict) continue;
+      deployment = {
+        name: `${checkpoint.name}: ${preset.arch_name ?? preset.arch}`,
+        predict,
+        attention: attentionUrl(apiBase, preset.id, member),
+      };
+      break;
+    }
+    if (deployment) break;
+  }
+  // RMSNorm rows at one hidden size: a small CSV every model shares.
+  const norm = catalogs.kernels.kernels.find(
+    (kernel) => kernel.kind === "rms_norm" && kernel.coverage?.length,
+  );
+  const rows = norm && {
+    gpu: norm.coverage[0].gpu,
+    url: `${apiBase}/kernels/rms_norm/rows?${new URLSearchParams({ gpu: norm.coverage[0].gpu, hidden: 4096, format: "csv" }).toString().replace(/\+/g, "%20")}`,
+  };
+  return { deployment, rows };
+}
+
+/* llms.txt: the site in a few sentences of its own copy, ready links to
+   open first, the API's routes, then links. The summary is index.html's meta
+   description; the paragraph joins the Overview hero (src/sections/Hero.jsx)
+   and the Architecture hero (src/pages/Architecture.jsx). Change them
+   together. */
 export function renderLlmsText({
   links,
+  trees,
   pages,
   posts,
   skills,
@@ -340,28 +381,70 @@ export function renderLlmsText({
   kernelPages = [],
   deploymentPages = [],
 }) {
+  const start = quickStart(catalogs, links.api, trees);
+  const modelsPage = pages.find((page) => page.name === "Models");
+  const kernelsPage = pages.find((page) => page.name === "Kernels");
   const lines = [
     "# ServingStudio",
     "",
     "> Use measured simulation, detailed performance analysis, and an Agent to improve LLM serving systems.",
     "",
     "Compare configurations using performance models grounded in real GPU measurements, then let an agent build and validate the strongest candidates in real serving frameworks. A kernel is measured once on the target GPU. Higher layers compose that measurement into a model, then into the workers and pools that serve requests. The top layer predicts a whole serving run.",
+  ];
+  if (start?.deployment || start?.rows) {
+    lines.push(
+      "",
+      "## Start here",
+      "",
+      "Each link below is a complete `GET` request to ServingStudio Sim's public API. Open it as it is, then change its query string to ask your own question.",
+      "",
+    );
+    const { deployment, rows } = start;
+    if (deployment) {
+      lines.push(
+        `- [Time one batch](${deployment.predict}): how long one iteration of eight decode requests at 4,096 tokens of context takes on the deployment ${deployment.name}, broken down by section and by kernel (JSON).`,
+      );
+      if (deployment.attention)
+        lines.push(
+          `- [Size one request's KV cache](${deployment.attention}): the bytes one request of 8,192 tokens holds in the KV cache on the same deployment, stored once, per GPU and over the partition, with each part's precision (JSON).`,
+        );
+    }
+    if (rows)
+      lines.push(
+        `- [Measured kernel timings](${rows.url}): every RMSNorm timing measured on ${rows.gpu} at hidden size 4,096 (CSV).`,
+      );
+    if (deploymentPages.length)
+      lines.push(
+        `- Other deployments: each page under "Model deployments" below has the same two links, ready for that deployment, and lists the parameters you can change.`,
+      );
+  }
+  lines.push(
     "",
-    `Every page below has a Markdown version, linked here. The Models, Kernels and Simulate pages read ServingStudio Sim's public JSON API at ${links.api}${catalogs ? `; their Markdown, and one page per kernel kind and per model deployment, were generated from it at build time (Sim commit ${catalogs.health.sim_commit})` : ""}. Source code: ${GITHUB_REPO}.`,
+    "## Public API",
+    "",
+    `Base URL: ${links.api}. Routes answer in JSON unless asked for CSV. The [OpenAPI schema](${links.api}/openapi.json) and the [interactive docs](${links.api}/docs) describe each one.`,
+    "",
+    "Choose the route by the question. `/predict` answers how long one iteration takes: you give the batch (its prefill and decode requests), and nothing queues or arrives over time. `/simulate` answers what a deployment's clients see end to end: it serves a whole workload of requests arriving over time and reports TTFT, TPOT, end-to-end latency and throughput.",
+    "",
+    "- `GET /predict` times one batch given in the query string.",
+    "- `POST /predict` times up to 64 batches at once, or analyzes them.",
+    "- `POST /simulate` starts a serving run of a published simulation preset on a workload; `GET /simulations/{id}` returns its status (queued, running, done, failed or timed_out), its results once done, and the reason in `error` when it failed or timed out. `DELETE /simulations/{id}` cancels a run and removes it, so a cancelled run is no longer found. `GET /simulations/presets` lists the presets and `GET /workloads` the workloads.",
+    "- `GET /attention` sizes one request's KV cache at a context length (`tokens`), part by part. Each part gives its precision (`precision.label`, such as `fp8 e4m3`), whether the target or the draft model keeps it (`model`) and where the engine keeps it (`overhead.stored_in`); every part counts in the totals.",
+    "- `GET /kernels/{kind}/rows` returns one kernel kind's measured rows. Filter by any column, such as `?gpu=NVIDIA%20B200`, and add `format=csv` for CSV.",
+    `- [\`GET /models\`](${links.api}/models) lists every deployment preset with its id, parameters and default configuration; [\`GET /simulations/presets\`](${links.api}/simulations/presets) the serving setups, [\`GET /kernels\`](${links.api}/kernels) the kernel kinds and [\`GET /health\`](${links.api}/health) the Sim commit served.`,
+    "- In a `/predict` answer, `kernel_time_share` adds up the whole iteration: each entry's `kernel_time_ms` is the kernel summed over every layer and every place it runs (`positions` counts the places in the cost tree, not the calls). One call's time is a leaf node's `ms` in the case's `nodes`; its `total_ms` is that place's sum over the layers.",
+    "",
+    "The `POST` routes need a tool that can send `POST`.",
+    "",
+    "Calling the API needs a tool that makes HTTP requests. A coding agent with a shell and network access (Claude Code, Codex) can use `curl` directly; if its sandbox has no network (`curl` cannot resolve the host), ask the user to allow network access. A chat assistant's web browsing often cannot call it: it may open only links that already appear on a page or in the conversation, may refuse an API URL outright, and cannot send `POST`. If you cannot reach the API, do not report it as down. Tell the user to ask again in an agent or work mode that can fetch URLs or run commands, or in a coding agent with network access. With only a URL fetcher, follow the links under \"Start here\" and on the deployment pages.",
     "",
     "## Pages",
+    "",
+    `Each page has a Markdown version, linked here.${catalogs ? ` The Models and Kernels pages, and one page per kernel kind and per model deployment, were generated from the API at build time (Sim commit ${catalogs.health.sim_commit}).` : ""}`,
     "",
     ...pages.map(
       (page) => `- [${page.name}](${page.markdown}): ${page.description}`,
     ),
-    "",
-    "## Public API",
-    "",
-    `- [API base](${links.api}): JSON over HTTPS; \`/health\`, \`/models\`, \`/kernels\`, \`/simulations/presets\` and \`/workloads\` list what it serves; \`GET /predict\` times one batch given in the query string (each deployment's Markdown page has a ready link); \`GET /attention\` sizes one request's KV cache at a context length (\`tokens\`), stored once, per GPU and over the partition; \`POST /predict\` (up to 64 batches, or \`analyze\`) and \`POST /simulate\` run work`,
-    `- [OpenAPI schema](${links.api}/openapi.json): every route`,
-    `- [Interactive API docs](${links.api}/docs)`,
-    "",
-    "Calling the API needs a tool that makes HTTP requests. A coding agent with a shell and network access (Claude Code, Codex) can use `curl` directly; if its sandbox has no network (`curl` cannot resolve the host), ask the user to allow network access. A chat assistant's web browsing often cannot call it: it may open only links that already appear on a page or in the conversation, may refuse an API URL outright, and cannot send `POST`. If you cannot reach the API, do not report it as down; tell the user to ask again in an agent or work mode that can fetch URLs or run commands, or in a coding agent with network access. With only a URL fetcher, follow the ready `GET /predict` and `GET /attention` links on the deployment pages listed below.",
     "",
     "## Agent skills",
     "",
@@ -374,12 +457,13 @@ export function renderLlmsText({
       : [
           "This build was made without the skills (ALLOW_NO_SKILLS=1), so they are not included here; the install command above fetches them from GitHub.",
         ]),
-  ];
+  );
   if (deploymentPages.length)
     lines.push(
       "",
       "## Model deployments",
       "",
+      ...(modelsPage ? [`All of them, with their models, are also on the [Models page](${modelsPage.markdown}).`, ""] : []),
       ...deploymentPages.map((page) => `- [${page.name}](${page.url})`),
     );
   if (kernelPages.length)
@@ -387,10 +471,7 @@ export function renderLlmsText({
       "",
       "## Kernel kinds",
       "",
-      ...kernelPages.map(
-        (page) =>
-          `- [${page.name}](${page.url})${page.summary ? `: ${page.summary}` : ""}`,
-      ),
+      `The ${kernelPages.length} kernel kinds, each with its own page, are listed on the ${kernelsPage ? `[Kernels page](${kernelsPage.markdown})` : "Kernels page"}.`,
     );
   lines.push(
     "",
@@ -497,6 +578,9 @@ export function agentContent({
     },
     file: (fileName) => `${origin}${config.base}${fileName}`,
     skill: (name) => `${origin}${config.base}skills/${name}.md`,
+    // The first line of every page's text, so an agent that reads only the top finds the guide.
+    header: (fileName) =>
+      `> For AI agents: [llms.txt](${origin}${config.base}llms.txt) lists every page as Markdown and gives ready-to-open links to the public API. This page as Markdown: ${origin}${config.base}${fileName}.\n\n`,
     // The last lines of every generated page: where this text and the guide live.
     footer: (fileName) =>
       `\n---\n\nThis page as Markdown: ${origin}${config.base}${fileName}. A guide to the whole site for AI agents: [llms.txt](${origin}${config.base}llms.txt).\n`,
@@ -509,11 +593,12 @@ export function agentContent({
      their prerendered App. */
   const pageMarkdown = (page) => {
     const catalog = catalogPage(page);
-    if (catalog) return renderCatalogPage(catalog, catalogs, links);
+    if (catalog)
+      return `${links.header(markdownFile(page))}${renderCatalogPage(catalog, catalogs, links)}`;
     const html = prerendered[page.file];
     if (html == null)
       throw new Error(`No prerendered markup for ${page.file || "index.html"}`);
-    return `${htmlToMarkdown(html, { origin: `${origin}${config.base}`.replace(/\/$/, "") })}\n${links.footer(markdownFile(page))}`;
+    return `${links.header(markdownFile(page))}${htmlToMarkdown(html, { origin: `${origin}${config.base}`.replace(/\/$/, "") })}\n${links.footer(markdownFile(page))}`;
   };
 
   const readSkillsOrSkip = () => {
@@ -653,6 +738,7 @@ export function agentContent({
         "llms.txt",
         renderLlmsText({
           links,
+          trees: details?.trees,
           pages: pages.map((page) => ({
             name: page.name,
             markdown: links.file(markdownFile(page)),

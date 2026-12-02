@@ -7,6 +7,7 @@ import { KvCapacity } from "../../components/KvCache";
 import { MemberPicker } from "../models/MemberPicker";
 import { StatusLine } from "../models/StatusParts";
 import { blockerText } from "../models/modelData";
+import { presetMembers } from "../models/presetSpace";
 import { count, draftTokens, rate, tokens, uploadWorkload } from "./simulateData";
 import detail from "../kernels/KernelDetail.module.css";
 import models from "../models/Models.module.css";
@@ -48,10 +49,11 @@ export const captureOf = (preset, workload, member) =>
 export const replays = (workload) => workload.source === "capture";
 
 /* Why a member cannot run with a capture, in a reader's words; null when it
-   can. Requests too long for the member (a misfit) block only a replay: a
-   run of other requests still takes the capture's routing. */
+   can or while it loads. Requests too long for the member (a misfit) block
+   only a replay: a run of other requests still takes the capture's routing. */
 export function blockedText(member, capture, replayed) {
-  if (member.error) return blockerText(member);
+  if (member.loading) return null;
+  if (member.error || member.failed) return blockerText(member);
   const reason = capture && member.unavailable[capture.name];
   if (!reason || (reason.misfit && !replayed)) return null;
   if (reason.misfit)
@@ -106,8 +108,9 @@ export function numberProblem(text, { whole = false, max = null } = {}) {
 }
 
 export function Setup({
-  catalog,
-  checkpoint,
+  deployments,
+  limits,
+  choices,
   preset,
   member,
   onPick,
@@ -123,24 +126,11 @@ export function Setup({
         className={`${detail.controls} ${s.group}`}
         aria-labelledby="deployment-title"
       >
-        <h2 id="deployment-title">Deployment</h2>
+        <h2 id="deployment-title">Serving</h2>
         <div className={models.picker}>
-          <Level label="Model" className={models.wrapLevel}>
-            {catalog.checkpoints.map((c) => (
-              <ToggleTag
-                key={c.checkpoint}
-                type="choice"
-                value={c.name}
-                pressed={c === checkpoint}
-                title={c.checkpoint}
-                onClick={() => onPick(c.presets[0].id, null)}
-              >
-                {c.name}
-              </ToggleTag>
-            ))}
-          </Level>
-          <Level label="Configuration" className={models.wrapLevel}>
-            {checkpoint.presets.map((p) => (
+          {deployments}
+          <Level label="Setup" className={models.wrapLevel}>
+            {choices.map((p) => (
               <ToggleTag
                 key={p.id}
                 type="choice"
@@ -164,10 +154,9 @@ export function Setup({
             <div className={models.axes}>
               <MemberPicker
                 axes={preset.axes}
-                members={preset.members}
+                members={presetMembers(preset)}
                 current={member.params}
                 onPick={(params) => onPick(preset.id, params)}
-                blocked={(m) => blockedText(m, capture, replays(workload))}
               />
             </div>
           )}
@@ -185,7 +174,7 @@ export function Setup({
       <Traffic
         preset={preset}
         member={member}
-        limits={catalog.limits}
+        limits={limits}
         workloads={workloads}
         workload={workload}
         set={set}
@@ -206,6 +195,7 @@ function MemberLine({ preset, member, capture, replayed }) {
   const draft = draftTokens(member);
   return (
     <StatusLine blocked={reason}>
+      {member.loading && "Checking this configuration…"}
       {member.gpus != null && (
         <>
           {count(member.gpus)} {member.gpus === 1 ? "GPU" : "GPUs"}:{" "}
