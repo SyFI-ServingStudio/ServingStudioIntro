@@ -74,7 +74,9 @@ function FindDeployment({ query }) {
         const found = sims.presets.find((p) => p.id === simId);
         if (!live) return;
         if (!found) throw new Error(`no serving setup ${simId}`);
-        setQuery({ preset: archOfSim(found), ...query, sim: simId });
+        const preset = archOfSim(found);
+        if (!preset) throw new Error(`no deployment runs serving setup ${simId}`);
+        setQuery({ preset, ...query, sim: simId });
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -86,7 +88,8 @@ function FindDeployment({ query }) {
     return (
       <p className="wrap blog-loading" role="alert">
         This link names a serving setup or run the service does not have (it keeps a
-        run for a day). <a href={pageHref("models")}>Pick a deployment</a> and
+        run for a day), or one no deployment here runs.{" "}
+        <a href={pageHref("models")}>Pick a deployment</a> and
         choose Serving run to start one.
       </p>
     );
