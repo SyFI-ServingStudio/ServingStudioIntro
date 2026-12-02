@@ -24,7 +24,9 @@ import s from "./Models.module.css";
 
    The editor follows the member's prediction shape (`member.predict`: the
    selector, its data-parallel groups, a speculative member's verify width)
-   and the fields /models gives each selector (`caseFields`). */
+   and the fields /models gives each selector (`caseFields`). A speculative
+   member also takes the share of drafted tokens a verify step accepts, and
+   the answer adds tokens per step and decode TPOT. */
 export function LivePredict({
   preset,
   member,
@@ -173,6 +175,21 @@ const defaultBatch = (limit) => ({
 // reader would wait on.
 const MAX_REQUESTS = 100_000;
 const WHOLE = /^\d+$/;
+const PERCENT = /^\d+(\.\d+)?$/;
+// A speculative member's default share of drafted tokens accepted, in percent.
+const DEFAULT_ACCEPTED = "50";
+
+/* The accepted share of drafts, typed as a percentage, as the fraction
+   `accepted_draft_fraction` takes, or why it is not one. */
+export function parseAccepted(text) {
+  const trimmed = text.trim();
+  if (!PERCENT.test(trimmed) || Number(trimmed) > 100)
+    return {
+      problem:
+        "The share of drafted tokens accepted is a percentage from 0 to 100.",
+    };
+  return { value: Number(trimmed) / 100 };
+}
 
 /* The batch as one case of the member's selector, or why it is not one yet. */
 function toCase(groups, shape, queryWidth) {
@@ -234,6 +251,8 @@ function Workbench({
   const limit = info.max_model_len ?? null;
   const queryWidth = info.query_width ?? null;
   const plan = batch ?? defaultBatch(limit);
+  const acceptedText = plan.accepted ?? DEFAULT_ACCEPTED;
+  const accepted = queryWidth != null ? parseAccepted(acceptedText) : null;
   const groups = Array.from(
     { length: groupCount },
     (_, index) => (plan.mirror ? plan.groups[0] : plan.groups[index]) ?? newGroup(),
@@ -253,9 +272,16 @@ function Workbench({
     () => toCase(JSON.parse(groupsText), shape, queryWidth),
     [groupsText, shape, queryWidth],
   );
-  const body = shaped.case
-    ? { preset: preset.id, params: member.params, cases: [shaped.case] }
-    : null;
+  const problem = shaped.problem ?? accepted?.problem;
+  const body =
+    shaped.case && !accepted?.problem
+      ? {
+          preset: preset.id,
+          params: member.params,
+          cases: [shaped.case],
+          ...(accepted ? { accepted_draft_fraction: accepted.value } : {}),
+        }
+      : null;
   const { result, failure, busy, retry } = usePrediction(body, onTimes, onPending);
   const tokens = shape.mode === "tokens";
 
@@ -276,8 +302,8 @@ function Workbench({
             {queryWidth != null && (
               <>
                 {" · "}
-                verify width {queryWidth}{" "}
-                <span className={s.soft}>(draft tokens + 1)</span>
+                {queryWidth - 1} drafted tokens per request{" "}
+                <span className={s.soft}>(verify width {queryWidth})</span>
               </>
             )}
           </p>
@@ -305,6 +331,13 @@ function Workbench({
             </label>
           )}
         </div>
+        {queryWidth != null && (
+          <AcceptedField
+            value={acceptedText}
+            invalid={Boolean(accepted?.problem)}
+            onChange={(text) => edit({ accepted: text })}
+          />
+        )}
         {groupCount > 1 && !plan.mirror && (
           <div className={s.groupTabs} role="radiogroup" aria-label="DP group">
             {groups.map((group, index) => (
@@ -347,7 +380,7 @@ function Workbench({
       </div>
       <Result
         selector={info.selector}
-        shaped={shaped}
+        shaped={problem ? { problem } : shaped}
         result={result}
         failure={failure}
         busy={busy}
@@ -397,8 +430,8 @@ function usePrediction(body, onTimes, onPending) {
     const timer = setTimeout(async () => {
       try {
         const answer = await predict(JSON.parse(text), controller.signal);
-        const sections = answer.cases[0].sections;
-        setState({ result: { sections } });
+        const { sections, speculative } = answer.cases[0];
+        setState({ result: { sections, speculative } });
         onTimes(
           Object.fromEntries(
             sections.map(({ section, nodes }) => [section, nodes]),
@@ -538,6 +571,33 @@ function TokensEditor({ group, onChange, field }) {
   );
 }
 
+/* A speculative member's share of drafted tokens a verify step accepts, in
+   percent: every decode request in the batch is taken to accept that share. */
+function AcceptedField({ value, invalid, onChange }) {
+  const id = useId();
+  return (
+    <label
+      className={`${s.field} ${s.acceptedField}`}
+      htmlFor={id}
+      title="The average share of each request's drafted tokens one verify step accepts, the same for every decode request in the batch. Not the Serving run's per-position acceptance."
+    >
+      <span>Drafted tokens accepted</span>
+      <span className={s.percentInput}>
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => onChange(event.target.value.replace(/[%\s]/g, ""))}
+        />
+        <span aria-hidden="true">%</span>
+      </span>
+    </label>
+  );
+}
+
 function Field({ label, value, onChange }) {
   const id = useId();
   const invalid = !WHOLE.test(value);
@@ -622,6 +682,7 @@ function Result({
   onPick,
 }) {
   const sections = !shaped.problem && !failure ? result?.sections : null;
+  const speculative = sections ? result?.speculative : null;
   // One section is one time. Layer-wise sections (an FFN side's blocks)
   // are each one block's, so they are listed, not added up.
   const single = sections?.length === 1 ? sections[0] : null;
@@ -672,6 +733,9 @@ function Result({
             )}
           </strong>
         )}
+        {speculative && !busy && !shaped.problem && (
+          <Speculative speculative={speculative} />
+        )}
         {shaped.problem ? (
           <p>{shaped.problem}</p>
         ) : (
@@ -714,6 +778,40 @@ function Result({
         />
       )}
     </div>
+  );
+}
+
+/* What one verify step yields each decode request at the accepted share:
+   tokens per step and decode TPOT, the iteration's time over them. */
+function Speculative({ speculative }) {
+  const { draft_tokens, accepted_draft_fraction, tokens_per_step, decode_tpot_ms } =
+    speculative;
+  const percent = `${+(accepted_draft_fraction * 100).toFixed(1)}%`;
+  return (
+    <dl className={s.sectionTimes} data-speculative="">
+      <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
+        <dt>Tokens per step</dt>
+        <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
+      </div>
+      <div
+        title={
+          decode_tpot_ms == null
+            ? "The batch has no decode request"
+            : `${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens per step`
+        }
+      >
+        <dt>Decode TPOT</dt>
+        <dd data-ms={decode_tpot_ms ?? undefined}>
+          {decode_tpot_ms == null ? (
+            <span className={s.soft}>–</span>
+          ) : (
+            <>
+              {formatMs(decode_tpot_ms)} <span>ms</span>
+            </>
+          )}
+        </dd>
+      </div>
+    </dl>
   );
 }
 

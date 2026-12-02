@@ -585,7 +585,7 @@ test("a deployment's GET /predict link spells one batch in its case form", async
       params: {},
       predict: { selector: "speculative_iter", groups: 1, query_width: 8, max_model_len: 8192 },
     }),
-    `${api}/predict?preset=M/s&decode_requests=${Array(8).fill("4096:8").join(",")}`,
+    `${api}/predict?preset=M/s&decode_count=8&average_decode_length=4096&accepted_draft_fraction=0.5`,
   );
   assert.equal(
     predictUrl(api, "M/f", { params: {}, predict: { selector: "ffn", groups: 2 } }),

@@ -64,7 +64,8 @@ const queryString = (params) =>
 /* A `GET /predict` link that times one small batch on `member` (its tree:
    `params` and `predict`): eight decode requests at 4,096 tokens of context
    (less when the member holds less), in the member's case form, every value
-   spelled as the route reads it. Null for a case form the route cannot spell
+   spelled as the route reads it; a speculative member's also assumes half
+   its drafts accepted. Null for a case form the route cannot spell
    from a query string. */
 export const predictUrl = (apiBase, presetId, member) => {
   const shape = member.predict;
@@ -73,11 +74,15 @@ export const predictUrl = (apiBase, presetId, member) => {
   let fields;
   if (shape.selector === "iter" || shape.selector === "attn")
     fields = { decode_count: 8, average_decode_length: context };
-  else if (shape.selector === "speculative_iter") {
-    const width = shape.query_width;
-    const kv = Math.max(width, context);
-    fields = { decode_requests: Array(8).fill(`${kv}:${width}`).join(",") };
-  } else if (shape.selector === "ffn")
+  else if (shape.selector === "speculative_iter")
+    // Each request at the full verify width; half the drafts accepted gives
+    // the answer's decode TPOT.
+    fields = {
+      decode_count: 8,
+      average_decode_length: Math.max(shape.query_width, context),
+      accepted_draft_fraction: 0.5,
+    };
+  else if (shape.selector === "ffn")
     fields = { tokens_per_group: Array(shape.groups).fill(8).join(",") };
   else return null;
   return `${apiBase}/predict?${queryText({ preset: presetId, ...member.params, ...fields })}`;
@@ -402,6 +407,11 @@ export function renderDeploymentPage({
     lines.push(
       "",
       `For example, configuration ${paramsText(example.params)} timing eight decoding requests: ${link}`,
+    );
+  if (link && example.predict.selector === "speculative_iter")
+    lines.push(
+      "",
+      `Each decoding request verifies the preset's ${example.predict.query_width - 1} drafted tokens. \`accepted_draft_fraction\` (0 to 1, default 0.5) is the average share of them a verify step accepts; each case's \`speculative\` then gives \`tokens_per_step\` (1 + fraction × drafts) and \`decode_tpot_ms\` (the iteration's time over it). It is not \`/simulate\`'s \`accept_rate\`, a per-position conditional chance.`,
     );
   const sizing = example ? attentionUrl(links.api, preset.id, example) : null;
   if (sizing)

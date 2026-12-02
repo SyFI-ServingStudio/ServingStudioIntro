@@ -951,6 +951,21 @@
   border-color: var(--cost-max-border);
 }
 
+/* A speculative member's acceptance: a short percentage beside the facts. */
+.acceptedField {
+  max-width: 12rem;
+}
+
+.percentInput {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field .percentInput {
+  overflow: visible;
+}
+
 .removeButton {
   display: inline-grid;
   place-items: center;
