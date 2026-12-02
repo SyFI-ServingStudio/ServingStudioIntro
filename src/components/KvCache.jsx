@@ -105,16 +105,6 @@ export function KvLayout({ kv, partitions, maxModelLen }) {
       </div>
 
       <PartsAtLength sizes={sizes} gpus={gpus} tokens={tokens} />
-      {sizes.separate.length > 0 && (
-        <>
-          <p className={s.note}>
-            The draft model keeps{" "}
-            {sizes.separate.length === 1 ? "this part" : "these parts"} in a pool of
-            its own, outside the cache above and its totals.
-          </p>
-          <PartsAtLength sizes={sizes} gpus={gpus} tokens={tokens} separate />
-        </>
-      )}
       <p className={s.note}>
         {adds && <>{adds} </>}
         {adds ? "That, a" : "A"} prefill chunk in each window and prefix caching's
@@ -288,18 +278,17 @@ function PartName({ row }) {
 
 /* One request at the picked length, part by part: what each part holds,
    how it is stored, where it sits on the GPUs, its three sizes and whether
-   a later request can reuse it. With `separate`, the parts held in a pool
-   of their own instead, with no total. */
-function PartsAtLength({ sizes, gpus, tokens, separate = false }) {
-  const rows = separate ? sizes.separate : sizes.rows;
-  const parts = !separate && rows.length > 1;
+   a later request can reuse it. */
+function PartsAtLength({ sizes, gpus, tokens }) {
+  const rows = sizes.rows;
+  const parts = rows.length > 1;
   const stored = rows.some((row) => row.precision);
   return (
     <div className={s.scroll}>
       <table className={`${s.table} ${s.wide}`}>
         <thead>
           <tr>
-            <th scope="col">{separate ? "Draft's own pool" : "Part"}</th>
+            <th scope="col">Part</th>
             <th scope="col">At {tokens.toLocaleString("en-US")} tokens</th>
             {stored && <th scope="col">Stored as</th>}
             {gpus > 1 && <th scope="col">On the GPUs</th>}
@@ -609,7 +598,6 @@ function LayoutTable({ kv }) {
   const overhead = rows.some((row) => row.overhead);
   const placed = rows.every((row) => row.placement);
   const stored = rows.some((row) => row.precision);
-  const separate = rows.some((row) => row.separate);
   return (
     <>
       <table className={s.table}>
@@ -631,9 +619,6 @@ function LayoutTable({ kv }) {
             <tr key={row.name}>
               <th scope="row">
                 <PartName row={row} />
-                {row.separate && (
-                  <small className={s.model}>own pool, not charged</small>
-                )}
               </th>
               <td title={GROWTH_NOTE[row.kind]}>{row.grows}</td>
               <td className={s.num}>{row.bytes}</td>
@@ -646,12 +631,6 @@ function LayoutTable({ kv }) {
         </tbody>
       </table>
       {engine && <p className={s.note}>{engine}</p>}
-      {separate && (
-        <p className={s.note}>
-          The draft model keeps its own-pool parts outside this cache: they are
-          listed, not charged against the KV memory above.
-        </p>
-      )}
     </>
   );
 }

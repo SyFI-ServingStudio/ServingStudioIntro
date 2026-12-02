@@ -16,6 +16,7 @@ import {
   precisionText,
   spreadLabels,
   requestRows,
+  storageText,
   vllmAddsText,
 } from "../src/components/kvCache.js";
 
@@ -219,40 +220,41 @@ test("each part says how it is stored, and whose it is when not the target's", (
   assert.equal(modelText({ model: "target" }), null);
 });
 
-test("a draft's own pool is listed beside the cache, never added to it", () => {
+test("a draft's KV counts with the cache, wherever the engine keeps it", () => {
   // Ergo on TP8: FP8 global and BF16 sliding-window KV in the target's pool;
-  // DSpark's five BF16 window layers in vLLM's separate draft pool.
+  // DSpark's five BF16 window layers, which vLLM keeps in a pool of their own.
   const pool = kv.ergo;
   const sizes = layoutSizes(pool, 131072);
   assert.deepEqual(
-    sizes.rows.map((row) => [row.name, row.precision]),
+    sizes.rows.map((row) => [row.name, row.model, row.precision, row.holds]),
     [
-      ["target_global", "fp8 e4m3"],
-      ["target_swa", "bf16"],
+      ["target_global", null, "fp8 e4m3", "131,072 tokens"],
+      ["target_swa", null, "bf16", "512 tokens, a full window"],
+      ["dspark_draft", "draft", "bf16", "32,768 tokens, a full window"],
     ],
   );
-  assert.deepEqual(
-    sizes.separate.map((row) => [row.name, row.model, row.precision, row.holds]),
-    [["dspark_draft", "draft", "bf16", "32,768 tokens, a full window"]],
-  );
-  // 32,768 tokens of 2,560 B per GPU, outside the 131,072-token total.
-  assert.equal(sizes.separate[0].gpu, 32768 * 2560);
-  assert.equal(sizes.total.gpu, 131072 * 4096 + 512 * 24576);
-  assert.equal(sizes.window.gpu, 512 * 24576);
+  // 32,768 tokens of 2,560 B per GPU join the model's totals.
+  assert.equal(sizes.rows[2].gpu, 32768 * 2560);
+  assert.equal(sizes.total.gpu, 131072 * 4096 + 512 * 24576 + 32768 * 2560);
+  assert.equal(sizes.window.gpu, 512 * 24576 + 32768 * 2560);
   assert.equal(
     sizes.rows.reduce((sum, row) => sum + row.share, 0).toFixed(6),
     "1.000000",
   );
+  // Where the engine keeps it is engine information, in the engine column.
+  assert.equal(storageText(pool.layout.parts[2]), "its own pool, not charged");
+  assert.equal(storageText(pool.layout.parts[0]), null);
   const rows = layoutRows(pool);
   assert.deepEqual(
-    rows.map((row) => [row.name, row.precision, row.separate]),
+    rows.map((row) => [row.name, row.precision, row.overhead]),
     [
-      ["target_global", "fp8 e4m3", false],
-      ["target_swa", "bf16", false],
-      ["dspark_draft", "bf16", true],
+      ["target_global", "fp8 e4m3", ""],
+      ["target_swa", "bf16", ""],
+      ["dspark_draft", "bf16", "its own pool, not charged"],
     ],
   );
-  // The pool's request split is the charged parts' alone.
+  assert.match(vllmAddsText(pool), /keeps dspark_draft in a pool of its own/);
+  // The pool's request split is the shared pool's parts alone.
   assert.deepEqual(
     requestRows(pool).map((row) => row.name),
     ["target_global", "target_swa"],
@@ -272,7 +274,7 @@ test("labels in one row spread apart and stay inside it", () => {
 
 test("padding under one percent does not read as none", () => {
   const pool = structuredClone(kv.glm52_dp);
-  pool.layout.parts[0].padded_bytes_per_entry = Math.round(
+  pool.layout.parts[0].overhead.padded_bytes_per_entry = Math.round(
     pool.layout.parts[0].bytes_per_entry * 1.002,
   );
   assert.equal(vllmAddsText(pool), "vLLM pads mla by under 1%.");
