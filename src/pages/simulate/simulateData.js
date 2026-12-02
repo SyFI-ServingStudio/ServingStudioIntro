@@ -1,4 +1,4 @@
-/* Data access for the Simulate page.
+/* Data access for the Serving run view of a deployment (ServingRun.jsx).
 
    Everything comes from ServingStudio Sim's public API, through the same
    origin and proxy as the other pages (kernelData.js): /simulations/presets

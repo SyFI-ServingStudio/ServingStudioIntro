@@ -30,7 +30,7 @@ const GROWTH_NOTE = {
    request's state cost; then one decoding request at a context the reader
    slides to, part by part, with where each part sits on the GPUs. The
    Models page shows it; there is no worker yet, so vLLM's overhead, the
-   budget and concurrency are the Simulate page's. */
+   budget and concurrency are the Serving run view's. */
 export function KvLayout({ kv, partitions, maxModelLen }) {
   const gpus = Math.max(1, kv.attention_shards);
   const stops = lengthStops(maxModelLen ?? DEFAULT_LONGEST);

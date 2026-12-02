@@ -146,7 +146,7 @@ export const hasSizes = (kv) =>
   );
 
 /* The arch's cache, in the model's own bytes (vLLM's padding, blocks and
-   extra copies left to the Simulate page), each figure in the three sizes:
+   extra copies left to the Serving run view), each figure in the three sizes:
    what each token of context adds in the parts that grow with it, the
    windowed parts when full, the state each request keeps, and one decoding
    request of `tokens` context part by part. A kind the layout lacks is null.
