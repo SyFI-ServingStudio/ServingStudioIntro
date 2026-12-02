@@ -788,30 +788,42 @@ function Speculative({ speculative }) {
     speculative;
   const percent = `${+(accepted_draft_fraction * 100).toFixed(1)}%`;
   return (
-    <dl className={s.sectionTimes} data-speculative="">
-      <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
-        <dt>Tokens per step</dt>
-        <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
-      </div>
-      <div
-        title={
-          decode_tpot_ms == null
-            ? "The batch has no decode request"
-            : `${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens per step`
-        }
-      >
-        <dt>Decode TPOT</dt>
-        <dd data-ms={decode_tpot_ms ?? undefined}>
-          {decode_tpot_ms == null ? (
-            <span className={s.soft}>–</span>
-          ) : (
-            <>
-              {formatMs(decode_tpot_ms)} <span>ms</span>
-            </>
-          )}
-        </dd>
-      </div>
-    </dl>
+    <>
+      <dl className={s.sectionTimes} data-speculative="">
+        <div title={`1 + ${percent} × ${draft_tokens} drafted tokens`}>
+          <dt>Tokens per step</dt>
+          <dd data-tokens={tokens_per_step}>{+tokens_per_step.toFixed(2)}</dd>
+        </div>
+        <div
+          title={
+            decode_tpot_ms == null
+              ? "The batch has no decode request"
+              : `${decode_tpot_ms} ms: the iteration time over ${tokens_per_step} tokens per step`
+          }
+        >
+          <dt>Decode TPOT</dt>
+          <dd data-ms={decode_tpot_ms ?? undefined}>
+            {decode_tpot_ms == null ? (
+              <span className={s.soft}>–</span>
+            ) : (
+              <>
+                {formatMs(decode_tpot_ms)} <span>ms</span>
+              </>
+            )}
+          </dd>
+        </div>
+      </dl>
+      <p className={s.predictNote} data-speculative-note="">
+        Each decode request drafts {draft_tokens} tokens, and the target model
+        checks them in one pass over {draft_tokens + 1} positions per request (the
+        verify width: the drafts plus one token of its own). <b>Tokens per step</b>{" "}
+        is how many tokens a decode request gains from that pass on average: its own
+        token plus the accepted drafts, 1 + {percent} × {draft_tokens}.{" "}
+        <b>Decode TPOT</b> is the time per output token: the iteration time above
+        divided by tokens per step. Prefills in the same batch lengthen the
+        iteration, so they raise it too.
+      </p>
+    </>
   );
 }
 
