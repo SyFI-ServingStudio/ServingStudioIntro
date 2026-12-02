@@ -450,6 +450,21 @@
   color: var(--subtle);
 }
 
+/* Whose KV a part is (draft, target + draft), under its name. */
+.table th small.model {
+  display: block;
+  margin-top: 2px;
+  color: var(--subtle);
+  font-size: var(--fs-fine);
+  font-weight: 400;
+}
+
+/* A precision label may wrap at its spaces; it stays small beside the sizes. */
+.table td.precision {
+  min-width: 12ch;
+  font-size: var(--fs-fine);
+}
+
 /* Words wrap; numbers stay on one line. */
 .table td:not(.num) {
   min-width: 12ch;

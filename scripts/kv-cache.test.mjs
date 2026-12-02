@@ -10,8 +10,10 @@ import {
   layoutRows,
   layoutSizes,
   lengthStops,
+  modelText,
   placementText,
   placementWords,
+  precisionText,
   spreadLabels,
   requestRows,
   vllmAddsText,
@@ -198,6 +200,63 @@ test("a decoding request at a picked length holds the model's own bytes", () => 
     0,
   );
   assert.equal(layoutSizes(kv.glm52_fp8_hp, 1048576).total.partition, server);
+});
+
+test("each part says how it is stored, and whose it is when not the target's", () => {
+  const rows = layoutSizes(kv.glm53_flash_tp, 8192).rows;
+  assert.deepEqual(
+    rows.map((row) => [row.name, row.precision, row.model]),
+    [
+      ["mla", "fp8 e4m3", null],
+      ["indexer", "fp8 e4m3 + fp32 scale per 128", null],
+      ["kda", "ssm state fp32, conv window bf16", null],
+      ["kpool_tail", "bf16", null],
+    ],
+  );
+  assert.equal(precisionText(kv.inkling.layout.parts[0]), "bf16");
+  assert.equal(modelText({ model: "draft" }), "draft");
+  assert.equal(modelText({ model: "target_and_draft" }), "target + draft");
+  assert.equal(modelText({ model: "target" }), null);
+});
+
+test("a draft's own pool is listed beside the cache, never added to it", () => {
+  // Ergo on TP8: FP8 global and BF16 sliding-window KV in the target's pool;
+  // DSpark's five BF16 window layers in vLLM's separate draft pool.
+  const pool = kv.ergo;
+  const sizes = layoutSizes(pool, 131072);
+  assert.deepEqual(
+    sizes.rows.map((row) => [row.name, row.precision]),
+    [
+      ["target_global", "fp8 e4m3"],
+      ["target_swa", "bf16"],
+    ],
+  );
+  assert.deepEqual(
+    sizes.separate.map((row) => [row.name, row.model, row.precision, row.holds]),
+    [["dspark_draft", "draft", "bf16", "32,768 tokens, a full window"]],
+  );
+  // 32,768 tokens of 2,560 B per GPU, outside the 131,072-token total.
+  assert.equal(sizes.separate[0].gpu, 32768 * 2560);
+  assert.equal(sizes.total.gpu, 131072 * 4096 + 512 * 24576);
+  assert.equal(sizes.window.gpu, 512 * 24576);
+  assert.equal(
+    sizes.rows.reduce((sum, row) => sum + row.share, 0).toFixed(6),
+    "1.000000",
+  );
+  const rows = layoutRows(pool);
+  assert.deepEqual(
+    rows.map((row) => [row.name, row.precision, row.separate]),
+    [
+      ["target_global", "fp8 e4m3", false],
+      ["target_swa", "bf16", false],
+      ["dspark_draft", "bf16", true],
+    ],
+  );
+  // The pool's request split is the charged parts' alone.
+  assert.deepEqual(
+    requestRows(pool).map((row) => row.name),
+    ["target_global", "target_swa"],
+  );
 });
 
 test("labels in one row spread apart and stay inside it", () => {
