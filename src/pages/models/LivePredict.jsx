@@ -742,10 +742,7 @@ function Result({
           </strong>
         )}
         {speculative && !busy && !shaped.problem && (
-          <Speculative
-            speculative={speculative}
-            decodes={decodeCount(groups, groupCount)}
-          />
+          <Speculative speculative={speculative} />
         )}
         {shaped.problem ? (
           <p>{shaped.problem}</p>
@@ -796,7 +793,7 @@ function Result({
    tokens per step, decode TPOT (the iteration's time over them) and the
    decode tokens per second they give, per request and for the batch. The
    explanation sits behind a small "?" that opens on hover or focus. */
-function Speculative({ speculative, decodes }) {
+function Speculative({ speculative }) {
   const { draft_tokens, accepted_draft_fraction, tokens_per_step, decode_tpot_ms } =
     speculative;
   // A batch with no decode request gains nothing from speculation: show none of it.
@@ -829,8 +826,7 @@ function Speculative({ speculative, decodes }) {
               <b>Decode TPOT</b>: iteration time ÷ tokens accepted per step.
               Prefills in the batch lengthen the iteration and raise it.
               <br />
-              <b>Decode tokens/s</b>: 1 ÷ TPOT for one request; times the decode
-              requests for the batch.
+              <b>Interactivity</b>: one decode request's output speed, 1 ÷ TPOT.
             </span>
           </span>
         </dt>
@@ -844,16 +840,11 @@ function Speculative({ speculative, decodes }) {
           {formatMs(decode_tpot_ms)} <span>ms</span>
         </dd>
       </div>
-      <div title={`${perRequest} tokens/s per request; ${decodes} decode requests`}>
-        <dt>
-          Decode tokens/s{" "}
-          {decodes > 1 && (
-            <small>
-              per request · {rate(perRequest * decodes)} for the {decodes} decodes
-            </small>
-          )}
-        </dt>
-        <dd data-rate={perRequest}>{rate(perRequest)}</dd>
+      <div title={`${perRequest} tokens/s: one decode request's output speed`}>
+        <dt>Interactivity</dt>
+        <dd data-rate={perRequest}>
+          {rate(perRequest)} <span>tokens/s</span>
+        </dd>
       </div>
     </dl>
   );
