@@ -10,9 +10,10 @@ import {
   CONTRACTS,
   loadTree,
   memberFromQuery,
-  predictable,
+  memberFromTree,
   shortReference,
 } from "./modelData";
+import { presetMembers } from "./presetSpace";
 import { useStickyTop } from "../../hooks/useStickyTop";
 import { CostTreeExplorer } from "./CostTreeExplorer";
 import { StatusLine, UnmatchedNotice } from "./StatusParts";
@@ -60,13 +61,15 @@ export function ModelDetail({ catalog, checkpoint, preset }) {
   );
 }
 
-const memberFromUrl = (preset, url) => memberFromQuery(preset, url, predictable);
-
 function Explorer({ catalog, checkpoint, preset }) {
   const url = readQuery();
-  const { member, unmatched } = memberFromUrl(preset, url);
+  const picked = memberFromQuery(preset, url);
+  const { unmatched } = picked;
   const pick = (params, id = preset.id) => setQuery({ preset: id, ...params });
-  const tree = useTree(preset.id, member);
+  const tree = useTree(preset.id, picked.member);
+  // The picked member as its tree describes it: its prediction shape and
+  // whether it can be timed.
+  const member = memberFromTree(picked.member, tree);
   const kernels = useKernelCatalog();
   // Live predict's time per node of the tree, once it has costed a batch,
   // the Analyzer's kernel ranking of that batch, and whether a newer batch
@@ -103,7 +106,7 @@ function Explorer({ catalog, checkpoint, preset }) {
                 .filter(Boolean)
                 .join("\n")}
               onClick={() =>
-                pick(memberFromUrl(p, member.params).member.params, p.id)
+                pick(memberFromQuery(p, member.params).member.params, p.id)
               }
             >
               {archLabel(p)}
@@ -117,10 +120,9 @@ function Explorer({ catalog, checkpoint, preset }) {
           <div className={s.axes}>
             <MemberPicker
               axes={preset.axes}
-              members={preset.members}
+              members={presetMembers(preset)}
               current={member.params}
               onPick={(params) => pick(params)}
-              blocked={blockedReason}
               valueTitle={(axis, value) =>
                 axis.rows ? routingTitle(axis.rows[value]) : undefined
               }
@@ -141,7 +143,6 @@ function Explorer({ catalog, checkpoint, preset }) {
       <Legend />
 
       <CostTreeExplorer
-        member={member}
         tree={tree.data}
         error={tree.error}
         kernels={kernels}
@@ -184,7 +185,11 @@ function MemberStatus({ member, workload }) {
   const routing = workload && workload.rows[member.params[workload.name]];
   return (
     <StatusLine blocked={reason}>
-      {reason ? `${reason}.` : "Every kernel it calls is measured."}
+      {member.loading
+        ? "Checking its measurements…"
+        : reason
+          ? `${reason}.`
+          : "Every kernel it calls is measured."}
       {routing && (
         <>
           {" "}
@@ -263,9 +268,9 @@ function Legend() {
         ))}
       </dl>
       <p className={s.legendNote}>
-        <CircleDashed size={14} aria-hidden="true" /> marks a configuration that
-        cannot be timed yet: some of its kernel measurements are missing, or the
-        simulator cannot build it.
+        <CircleDashed size={14} aria-hidden="true" /> marks a picked configuration
+        that cannot be timed yet: some of its kernel measurements are missing, or
+        the simulator cannot build it.
       </p>
     </section>
   );

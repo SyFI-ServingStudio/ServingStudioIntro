@@ -23,8 +23,10 @@ import { useStickyTop } from "../../hooks/useStickyTop";
 import { useRuns } from "./runs";
 import {
   draftTokens,
+  loadSimConfiguration,
   loadSimPresets,
   loadWorkloads,
+  memberFromConfiguration,
   presetName,
   startSimulation,
 } from "./simulateData";
@@ -100,16 +102,19 @@ function join(sims, models) {
   };
 }
 
-// A member that can use one of the preset's captures, if only its routing.
-const runnable = (preset) => (member) =>
-  preset.captures.some((c) => !blockedText(member, c, false));
-
 function Workbench({ catalog, workloads }) {
   const url = readQuery();
   const preset =
     catalog.presets.get(url.preset) ?? catalog.checkpoints[0].presets[0];
   const checkpoint = catalog.checkpoints.find((c) => c.presets.includes(preset));
-  const { member, unmatched } = memberFromQuery(preset, url, runnable(preset));
+  const picked = memberFromQuery(preset, url);
+  const { unmatched } = picked;
+  // The picked configuration as the service describes it: GPUs, pools, KV
+  // caches and what it cannot run.
+  const member = memberFromConfiguration(
+    picked.member,
+    useConfiguration(preset.id, picked.member.params),
+  );
   const [workload, setWorkload] = useWorkload();
   const runs = useRuns(url.run);
   const selected = url.run ?? runs.ids[0] ?? null;
@@ -118,9 +123,7 @@ function Workbench({ catalog, workloads }) {
 
   const pick = (id, params) => {
     const next = catalog.presets.get(id);
-    const fitted = params
-      ? memberFromQuery(next, params, runnable(next)).member.params
-      : {};
+    const fitted = params ? memberFromQuery(next, params).member.params : {};
     setQuery({ preset: id, ...fitted, run: url.run });
   };
   const select = (id) => setQuery({ ...url, run: id });
@@ -224,10 +227,29 @@ function useWorkload() {
   return [workload, set];
 }
 
+/* One configuration of a sim preset, loaded when picked. */
+function useConfiguration(presetId, params) {
+  const key = JSON.stringify([presetId, params]);
+  const [state, setState] = useState({ key: null });
+  useEffect(() => {
+    let live = true;
+    loadSimConfiguration(presetId, params).then(
+      (data) => live && setState({ key, data }),
+      (error) => live && setState({ key, error }),
+    );
+    return () => {
+      live = false;
+    };
+    // `key` stands for the preset and the params.
+  }, [key]);
+  return state.key === key ? state : {};
+}
+
 /* POST /simulate's body for the setup, or why there is none yet. Each field
    says what is wrong with its own value as it is typed; this only repeats it
    beside the run button. */
 function requestFor(preset, member, workload, workloads, limits) {
+  if (member.loading) return { blocked: "Checking this configuration…" };
   const capture = captureOf(preset, workload, member);
   const reason = blockedText(member, capture, replays(workload));
   if (reason)

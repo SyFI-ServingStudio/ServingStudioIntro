@@ -57,11 +57,12 @@ const catalogs = {
             arch: "llama3_dense_tp",
             arch_name: "TP",
             gpu: "NVIDIA H200",
-            axes: [{ name: "tp_size", values: [1, 2] }],
-            members: [
-              { params: { tp_size: 1 }, error: null, missing: {} },
-              { params: { tp_size: 2 }, error: null, missing: { grouped_gemm: 3 } },
-            ],
+            axes: [{ name: "tp_size", values: [1, 2, 4] }],
+            derived: {},
+            constraints: ["tp_size <= 2"],
+            configurations: 2,
+            predictable: 1,
+            default: { tp_size: 1 },
           },
         ],
       },
@@ -104,13 +105,16 @@ const catalogs = {
           },
         },
         axes: [{ name: "replicas", values: [1, 2] }],
+        derived: {},
+        constraints: [],
         captures: [
           {
             name: "c32_long",
             facts: { requests: 64, prompt_tokens: 1856.4, output_tokens: 192 },
           },
         ],
-        members: [{}, {}],
+        configurations: 2,
+        default: { replicas: 1 },
       },
     ],
   },
@@ -179,6 +183,10 @@ const details = {
       "Llama-3.1-8B/llama3_dense_tp",
       {
         params: { tp_size: 1 },
+        gpus_per_replica: 1,
+        predict: { selector: "iter", groups: 1, max_model_len: 131072 },
+        error: null,
+        missing: {},
         sections: [
           {
             section: "iter",
@@ -267,7 +275,7 @@ test("the real page bodies name every entry", async () => {
 
   assert.match(
     emitted["models.md"],
-    /- \[TP\]\(https:\/\/example\.org\/models\.html\?preset=Llama-3\.1-8B%2Fllama3_dense_tp\): `Llama-3\.1-8B\/llama3_dense_tp`; NVIDIA H200; sweeps `tp_size` 1, 2; 1 of 2 configurations can be timed/,
+    /- \[TP\]\(https:\/\/example\.org\/models\.html\?preset=Llama-3\.1-8B%2Fllama3_dense_tp\): `Llama-3\.1-8B\/llama3_dense_tp`; NVIDIA H200; sweeps `tp_size` 1, 2, 4; kept where `tp_size <= 2`; 1 of 2 configurations can be timed/,
   );
   assert.match(
     emitted["kernels.md"],
@@ -321,7 +329,19 @@ test("the real page bodies name every entry", async () => {
   );
   const deployment = emitted["models/Llama-3.1-8B/llama3_dense_tp.md"];
   assert.match(deployment, /^# Llama 3\.1 8B: TP \| ServingStudio Models\n/);
-  assert.match(deployment, /\| tp_size 2 \| /);
+  // The configurations as the API describes them: axes, constraints, counts,
+  // and the default one's tree; never a row per configuration.
+  assert.match(deployment, /\| `tp_size` \| 1, 2, 4 \|/);
+  assert.match(deployment, /- `tp_size <= 2`/);
+  assert.match(deployment, /2 configurations, 1 of which can be timed/);
+  assert.match(
+    deployment,
+    /The default configuration, tp_size 1: 1 GPU per replica, case form `iter`, 1 group, max_model_len 131,072, can be timed: yes\./,
+  );
+  assert.match(
+    deployment,
+    /https:\/\/example\.org\/api\/public\/v1\/predict\?preset=Llama-3\.1-8B\/llama3_dense_tp&tp_size=1&decode_count=8/,
+  );
   assert.match(
     deployment,
     /\| `unified\.attn_block\.qkv_proj` \| \[single_gemm\]\(https:\/\/example\.org\/kernels\/single_gemm\.md\) \| `torch` \|/,

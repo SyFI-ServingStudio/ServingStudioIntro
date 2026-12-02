@@ -7,10 +7,10 @@ import {
   paramValue,
   paramsText,
   predict,
-  predictable,
   sameValue,
   sectionName,
 } from "./modelData";
+import { presetMembers } from "./presetSpace";
 import { presetCheckpoint, shortGpu } from "../kernels/kernelData";
 import { ReadMoreButton, ResultOverlay } from "./ReadMore";
 import { Pending } from "./TreeParts";
@@ -52,8 +52,8 @@ export function LivePredict({
     blocked = [
       "This configuration cannot be timed yet",
       <p key="m">
-        {reason}. Predictions use measurements only; pick a configuration without
-        the dashed mark above.
+        {reason}. Predictions use measurements only; pick another configuration
+        above.
       </p>,
     ];
   else if (shape?.problem)
@@ -766,7 +766,7 @@ function Failure({ failure, retry, preset, member, onPick }) {
   const axis = preset.axes.find((a) => a.name === "max_model_len");
   if (limit != null && axis) {
     const others = preset.axes.filter((a) => a !== axis).map((a) => a.name);
-    const larger = preset.members.filter(
+    const larger = presetMembers(preset).filter(
       (m) =>
         Number(m.params.max_model_len) > limit &&
         others.every((name) => sameValue(m.params[name], member.params[name])),
@@ -791,9 +791,6 @@ function Failure({ failure, retry, preset, member, onPick }) {
                     onClick={() => onPick(m.params)}
                   >
                     <code>max_model_len</code> {paramValue(m.params.max_model_len)}
-                    {!predictable(m) && (
-                      <span className={s.soft}> (cannot be timed yet)</span>
-                    )}
                   </button>
                 ))}
               </div>
@@ -821,7 +818,7 @@ function Failure({ failure, retry, preset, member, onPick }) {
         <p className={s.predictStatusTitle}>{title}</p>
         <p className={s.failureText}>
           {failure.status === 409
-            ? "Some of its kernels are not measured. Pick a configuration without the dashed mark above."
+            ? "Some of its kernels are not measured. Pick another configuration above."
             : reason}
         </p>
         {failure.status !== 400 && failure.status !== 409 && (

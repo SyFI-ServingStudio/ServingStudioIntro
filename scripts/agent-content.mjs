@@ -53,9 +53,9 @@ import { injectStaticContent } from "./static-markup.mjs";
 import {
   axesText,
   code,
+  constraintsText,
   join,
   plural,
-  predictable,
   text,
 } from "./markdown-text.mjs";
 
@@ -146,12 +146,12 @@ function modelsBody({ models }, links) {
     );
     if (!checkpoint.presets.length) lines.push("No public deployment yet.");
     for (const preset of checkpoint.presets) {
-      const timed = preset.members.filter(predictable).length;
       const details = [
         code(preset.id),
         preset.gpu,
         preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-        `${timed} of ${plural(preset.members.length, "configuration")} can be timed`,
+        constraintsText(preset.constraints),
+        `${preset.predictable ?? "?"} of ${plural(preset.configurations, "configuration")} can be timed`,
       ].filter(Boolean);
       lines.push(
         `- [${text(preset.arch_name ?? preset.arch)}](${links.page("models", { preset: preset.id })}): ${details.join("; ")}; details: [Markdown](${links.file(deploymentPagePath(preset.id))})`,
@@ -251,7 +251,8 @@ function simulateBody({ models, simulationPresets, workloads }, links) {
       `${preset.deployment} deployment`,
       join(pools),
       preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
-      plural(preset.members.length, "configuration"),
+      constraintsText(preset.constraints),
+      plural(preset.configurations, "configuration"),
       captures.length ? `captures: ${join(captures)}` : null,
     ].filter(Boolean);
     lines.push(
