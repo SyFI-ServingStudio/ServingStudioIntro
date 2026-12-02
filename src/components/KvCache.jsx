@@ -109,8 +109,8 @@ export function KvLayout({ kv, partitions, maxModelLen }) {
         {adds && <>{adds} </>}
         {adds ? "That, a" : "A"} prefill chunk in each window and prefix caching's
         extra copy of a reusable state are what the server adds on top; how many
-        requests fit depends on the memory it leaves for this cache. The Simulate
-        page charges all of it for each deployment.
+        requests fit depends on the memory it leaves for this cache. A deployment's
+        Serving run view charges all of it.
       </p>
     </section>
   );
