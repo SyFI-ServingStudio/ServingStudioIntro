@@ -19,6 +19,8 @@
         `models.html?${modelsQueryFromSimulate(location.search)}${location.hash}`,
       );
     </script>
+    <!-- Without script nothing can read the old query, and the Models page
+         needs script to open a run, so a reader without it gets the catalog. -->
     <noscript><meta http-equiv="refresh" content="0; url=models.html" /></noscript>
   </head>
   <body>

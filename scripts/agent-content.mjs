@@ -428,7 +428,7 @@ export function renderLlmsText({
     "",
     "- `GET /predict` times one batch given in the query string.",
     "- `POST /predict` times up to 64 batches at once, or analyzes them.",
-    "- `POST /simulate` starts a serving run of a published simulation preset on a workload; `GET /simulations/{id}` returns its status (queued, running, done) and, once it finishes, its results. `GET /simulations/presets` lists the presets and `GET /workloads` the workloads.",
+    "- `POST /simulate` starts a serving run of a published simulation preset on a workload; `GET /simulations/{id}` returns its status (queued, running, done, failed or timed_out), its results once done, and the reason in `error` when it failed or timed out. `DELETE /simulations/{id}` cancels a run and removes it, so a cancelled run is no longer found. `GET /simulations/presets` lists the presets and `GET /workloads` the workloads.",
     "- `GET /attention` sizes one request's KV cache at a context length (`tokens`), part by part. Each part gives its precision (`precision.label`, such as `fp8 e4m3`), whether the target or the draft model keeps it (`model`) and where the engine keeps it (`overhead.stored_in`); every part counts in the totals.",
     "- `GET /kernels/{kind}/rows` returns one kernel kind's measured rows. Filter by any column, such as `?gpu=NVIDIA%20B200`, and add `format=csv` for CSV.",
     "- `GET /health`, `/models` and `/kernels` list what the API serves.",
