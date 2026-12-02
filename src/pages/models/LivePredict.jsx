@@ -412,7 +412,8 @@ function requestCount(group) {
 /* Times `body` whenever it changes, 150 ms after the last edit; a newer
    edit cancels the request still in flight. Each section's tree, as the
    Analyzer gives it, goes to `onTimes`: { section: nodes }, with the
-   Analyzer's kernel ranking of the batch (`kernel_time_share`). From the edit
+   Analyzer's kernel ranking of the batch (`kernel_time_share`) and the
+   answer's sections (their `limits` feed By kernel gap). From the edit
    until the answer the old answer is dropped and `onPending` says the
    tree's times are stale. */
 function usePrediction(body, onTimes, onPending) {
@@ -439,6 +440,7 @@ function usePrediction(body, onTimes, onPending) {
             sections.map(({ section, nodes }) => [section, nodes]),
           ),
           answer.kernel_time_share,
+          sections,
         );
         onPending(false);
       } catch (error) {

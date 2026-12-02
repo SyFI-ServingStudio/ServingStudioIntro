@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { TreeRows } from "../../components/CostTree";
+import { KernelGap } from "./KernelGap";
 import { KernelShare } from "./KernelShare";
 import { Pending, breakable } from "./TreeParts";
 import { formatValue } from "../kernels/kernelData";
@@ -44,6 +45,8 @@ export function CostTreeExplorer({
   kernels,
   times,
   share,
+  sections,
+  kinds,
   pending,
   view,
   onView,
@@ -82,6 +85,8 @@ export function CostTreeExplorer({
       kernels={kernels ?? new Map()}
       times={times}
       share={share}
+      sections={sections}
+      kinds={kinds}
       pending={pending}
       view={view}
       onView={onView}
@@ -129,9 +134,21 @@ const VIEWS = [
   ["tree", "Tree"],
   ["kernels", "By kernel"],
   ["kinds", "By kernel type"],
+  ["gaps", "By kernel gap"],
 ];
 
-function Tree({ tree, kernels, times, share, pending, view, onView, aside }) {
+function Tree({
+  tree,
+  kernels,
+  times,
+  share,
+  sections,
+  kinds,
+  pending,
+  view,
+  onView,
+  aside,
+}) {
   const [sectionIndex, setSection] = useState(0);
   const section = tree.sections[Math.min(sectionIndex, tree.sections.length - 1)];
   const nodes = times?.[section.section] ?? null;
@@ -235,7 +252,15 @@ function Tree({ tree, kernels, times, share, pending, view, onView, aside }) {
           )}
         </div>
 
-        {view !== "tree" ? (
+        {view === "gaps" ? (
+          <KernelGap
+            tree={tree}
+            kernels={kernels}
+            kinds={kinds}
+            sections={sections}
+            pending={pending}
+          />
+        ) : view !== "tree" ? (
           <KernelShare
             tree={tree}
             kernels={kernels}

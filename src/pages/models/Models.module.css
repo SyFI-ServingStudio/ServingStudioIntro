@@ -455,6 +455,117 @@
   background: var(--accent);
 }
 
+/* By kernel gap: the controls, the headline, then one row per call site with
+   its predicted time, its limit and the gap, and a bar against the largest gap. */
+.gapControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-bottom: 12px;
+}
+
+.gapControl {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.gapControlLabel {
+  color: var(--subtle);
+  font-size: var(--fs-fine);
+}
+
+.gapControl button[role="radio"] {
+  padding: 6px 12px;
+}
+
+.gapHeadline {
+  position: relative;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.gapHeadline strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.gapRow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) repeat(3, minmax(72px, auto));
+  gap: 6px 12px;
+  align-items: baseline;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--c-line-100);
+}
+
+.gapHeader {
+  padding-block: 6px;
+  color: var(--subtle);
+  font-size: var(--fs-fine);
+}
+
+.gapHeader span:nth-child(n + 3) {
+  text-align: right;
+}
+
+.gapValue {
+  color: var(--muted);
+  font-size: var(--fs-fine);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.gapStrong {
+  color: var(--accent);
+}
+
+.gapValue small {
+  color: var(--subtle);
+}
+
+.gapTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.boundTag {
+  padding: 0 7px;
+  border: 1px solid var(--c-line-200);
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: var(--fs-fine);
+  line-height: 1.6;
+}
+
+.boundTag[data-bound="network"],
+.boundTag[data-bound="fused"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .gapRow {
+    grid-template-columns: 28px repeat(3, minmax(0, 1fr));
+  }
+
+  .gapRow .shareName {
+    grid-column: 2 / -1;
+  }
+
+  .gapHeader span:nth-child(2) {
+    display: none;
+  }
+
+  .gapControl button[role="radio"] {
+    padding: 6px 8px;
+  }
+}
+
 /* By kernel type: a type's row opens on its call sites, indented under it. */
 .shareGroup {
   display: grid;

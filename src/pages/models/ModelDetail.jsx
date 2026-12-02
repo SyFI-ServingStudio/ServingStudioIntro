@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleDashed } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { loadCatalog, shortGpu } from "../kernels/kernelData";
+import { load, loadCatalog, shortGpu } from "../kernels/kernelData";
 import { openInPage, pageHref, readQuery, setQuery, useQuery } from "../../url";
 import { Level } from "../kernels/Level";
 import { Tag, ToggleTag } from "../kernels/Tag";
@@ -124,11 +124,12 @@ function Explorer({ catalog, checkpoint, preset }) {
   // Live predict's time per node of the tree, once it has costed a batch,
   // the Analyzer's kernel ranking of that batch, and whether a newer batch
   // is being timed (its old times are stale).
-  const [timed, setTimed] = useState({ times: null, share: null });
+  const [timed, setTimed] = useState({ times: null, share: null, sections: null });
   const onTimes = useCallback(
-    (times, share = null) => setTimed({ times, share }),
+    (times, share = null, sections = null) => setTimed({ times, share, sections }),
     [],
   );
+  const kinds = useKernelKinds();
   const [pending, setPending] = useState(false);
   // Which view of the costed batch the tree panel shows.
   const [view, setView] = useState("tree");
@@ -198,6 +199,8 @@ function Explorer({ catalog, checkpoint, preset }) {
         kernels={kernels}
         times={timed.times}
         share={timed.share}
+        sections={timed.sections}
+        kinds={kinds}
         pending={pending}
         view={view}
         onView={setView}
@@ -278,6 +281,16 @@ function useTree(presetId, member) {
 
 /* The kernel catalog names each leaf's kind and says which have a page. A
    catalog that fails to load leaves the leaves unlinked. */
+/* The Analyzer's kernel kinds (title, category, `fuses_communication`), or
+   null until they load or when they do not. */
+function useKernelKinds() {
+  const [kinds, setKinds] = useState(null);
+  useEffect(() => {
+    load("analyzer/kernel-kinds").then(setKinds, () => setKinds(null));
+  }, []);
+  return kinds;
+}
+
 function useKernelCatalog() {
   const [kernels, setKernels] = useState(null);
   useEffect(() => {
