@@ -25,9 +25,13 @@
    Each part also says how its bytes are stored (`precision`, with a label
    such as "fp8 e4m3 + fp32 scale per 128") and which model keeps it
    (`model`: the target, a speculative draft, or both when an MTP draft
-   layer is paged with the target's layers). A draft whose engine keeps its
-   KV in a pool of its own lists it under `layout.separate_pool_parts`: shown
-   beside the cache, never added to it. */
+   layer is paged with the target's layers). The parts are everything the
+   model holds, target and draft, and every part counts in the model's
+   totals. Where the engine keeps a part is engine information
+   (`overhead.stored_in`): its shared paged pool, a pool of the part's own
+   (a draft under vLLM's `--draft-kv-pool`), or per-sequence slots reserved
+   before the pool is sized. Only the shared pool's parts are in a
+   simulation's per-request charge (`result.request_parts`). */
 
 /* Binary units to three significant figures, as the simulator prints them. */
 export function bytesText(bytes) {
@@ -107,20 +111,32 @@ export function modelText(part) {
   return null;
 }
 
-/* Parts kept in a pool of their own, outside this cache: a draft's. */
-export const separateParts = (kv) => kv.layout.separate_pool_parts ?? [];
+/* Where the engine keeps a part, when not in its shared paged pool. */
+export function storageText(part) {
+  if (part.overhead.stored_in === "own_pool") return "its own pool, not charged";
+  if (part.overhead.stored_in === "preallocated_slots")
+    return "preallocated slots, in the fixed bytes";
+  return null;
+}
+
+/* The parts the engine keeps in its shared pool: the ones a simulation
+   charges, in the order of its `request_parts` and `accounting.parts`. */
+export const poolParts = (kv) =>
+  kv.layout.parts.filter((part) => part.overhead.stored_in === "shared_pool");
 
 /* The layout as table rows, per GPU: what each part is, how it grows, its
-   own bytes, how they are stored, what vLLM allocates on top of them, and
-   how it sits on the partition's GPUs (null without placement). The parts
-   in a pool of their own come last, marked `separate`. */
+   own bytes, how they are stored, what the engine allocates on top of them
+   and where it keeps them, and how it sits on the partition's GPUs (null
+   without placement). */
 export function layoutRows(kv) {
-  const row = (part, separate) => {
+  return kv.layout.parts.map((part) => {
     const { grows, per } = growthText(part.growth);
+    const { padded_bytes_per_entry: padded, copies } = part.overhead;
     const extra = [];
-    if (part.padded_bytes_per_entry != null)
-      extra.push(`padded to ${bytesText(perGpu(kv, part.padded_bytes_per_entry))}`);
-    if (part.copies != null && part.copies > 1) extra.push(`${part.copies} copies`);
+    if (padded != null) extra.push(`padded to ${bytesText(perGpu(kv, padded))}`);
+    if (copies != null && copies > 1) extra.push(`${copies} copies`);
+    const storage = storageText(part);
+    if (storage) extra.push(storage);
     return {
       name: part.name,
       kind: part.growth.kind,
@@ -131,13 +147,8 @@ export function layoutRows(kv) {
       overhead: extra.join(", "),
       reusable: part.prefix_reusable,
       placement: placementText(part.placement),
-      separate,
     };
-  };
-  return [
-    ...kv.layout.parts.map((part) => row(part, false)),
-    ...separateParts(kv).map((part) => row(part, true)),
-  ];
+  });
 }
 
 /* The engine's own terms, when it declares any. */
@@ -168,7 +179,7 @@ const plus = (a, b) => ({
 
 /* Whether the API gives every part's three sizes. */
 export const hasSizes = (kv) =>
-  [...kv.layout.parts, ...separateParts(kv)].every(
+  kv.layout.parts.every(
     (part) =>
       part.one_copy_bytes_per_entry != null && part.per_gpu_bytes_per_entry != null,
   );
@@ -178,34 +189,32 @@ export const hasSizes = (kv) =>
    what each token of context adds in the parts that grow with it, the
    windowed parts when full, the state each request keeps, and one decoding
    request of `tokens` context part by part. A kind the layout lacks is null.
-   A row's `share` is of the request on one GPU. The parts in a pool of
-   their own come as `separate` rows, sized alike but left out of every
-   total. */
+   A row's `share` is of the request on one GPU. Every part counts,
+   wherever the engine keeps it. */
 export function layoutSizes(kv, tokens) {
   let token = null;
   let window = null;
   let request = null;
-  const row = (part, counted) => {
+  const row = (part) => {
     const growth = part.growth;
     let entries;
     let holds;
     if (growth.kind === "per_token") {
-      if (counted)
-        token = plus(token ?? ZERO, sized(part, 1 / growth.tokens_per_entry));
+      token = plus(token ?? ZERO, sized(part, 1 / growth.tokens_per_entry));
       entries = Math.ceil(tokens / growth.tokens_per_entry);
       holds =
         growth.tokens_per_entry > 1
           ? `${whole(tokens)} tokens, ${whole(entries)} entries`
           : `${whole(tokens)} tokens`;
     } else if (growth.kind === "sliding_window") {
-      if (counted) window = plus(window ?? ZERO, sized(part, growth.window_tokens));
+      window = plus(window ?? ZERO, sized(part, growth.window_tokens));
       entries = Math.min(tokens, growth.window_tokens);
       holds =
         tokens > growth.window_tokens
           ? `${whole(entries)} tokens, a full window`
           : `${whole(entries)} tokens`;
     } else {
-      if (counted) request = plus(request ?? ZERO, sized(part, 1));
+      request = plus(request ?? ZERO, sized(part, 1));
       entries = 1;
       holds = "1 state";
     }
@@ -222,7 +231,7 @@ export function layoutSizes(kv, tokens) {
       ...sized(part, entries),
     };
   };
-  const rows = kv.layout.parts.map((part) => row(part, true));
+  const rows = kv.layout.parts.map(row);
   const total = rows.reduce(plus, ZERO);
   return {
     token,
@@ -233,19 +242,23 @@ export function layoutSizes(kv, tokens) {
       ...counted,
       share: total.gpu > 0 ? counted.gpu / total.gpu : 0,
     })),
-    separate: separateParts(kv).map((part) => row(part, false)),
   };
 }
 
 /* What vLLM adds on top of the model's own bytes, in one line: padded
    entries as a percentage (as a multiple from twice the size), extra state
-   copies and its block size. Null when
-   it adds nothing the layout declares. */
+   copies, the parts it keeps outside its shared pool and its block size.
+   Null when it adds nothing the layout declares. */
 export function vllmAddsText(kv) {
   const terms = [];
   for (const part of kv.layout.parts) {
-    if (part.padded_bytes_per_entry != null && part.bytes_per_entry > 0) {
-      const ratio = part.padded_bytes_per_entry / part.bytes_per_entry;
+    const {
+      padded_bytes_per_entry: padded,
+      copies,
+      stored_in: storedIn,
+    } = part.overhead;
+    if (padded != null && part.bytes_per_entry > 0) {
+      const ratio = padded / part.bytes_per_entry;
       const percent = Math.round((ratio - 1) * 100);
       terms.push(
         ratio >= 2
@@ -253,8 +266,12 @@ export function vllmAddsText(kv) {
           : `pads ${part.name} by ${percent < 1 ? "under 1" : percent}%`,
       );
     }
-    if (part.copies != null && part.copies > 1)
-      terms.push(`keeps ${part.copies} copies of ${part.name}`);
+    if (copies != null && copies > 1)
+      terms.push(`keeps ${copies} copies of ${part.name}`);
+    if (storedIn === "own_pool")
+      terms.push(`keeps ${part.name} in a pool of its own`);
+    if (storedIn === "preallocated_slots")
+      terms.push(`keeps ${part.name} in per-sequence slots it reserves up front`);
   }
   const block = kv.layout.engine.block_tokens;
   if (block != null) terms.push(`allocates in blocks of ${whole(block)} tokens`);
@@ -300,8 +317,9 @@ export function requestRows(kv) {
   const result = kv.result;
   const vllm = kv.options.kv_overhead === "vllm";
   const total = result.request_parts.reduce((sum, part) => sum + part.bytes, 0);
+  const charged = poolParts(kv);
   return result.request_parts.map((held, index) => {
-    const part = kv.layout.parts[index];
+    const part = charged[index];
     const charge = kv.accounting.parts[index];
     const tokens = held.tokens_held;
     let holds;

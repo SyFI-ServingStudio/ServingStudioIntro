@@ -419,7 +419,7 @@ export function renderDeploymentPage({
       "",
       "## KV cache at a context length",
       "",
-      `\`GET ${links.api}/attention\` with \`preset\`, each parameter and \`tokens\` gives what one request of that context holds in the KV cache, part by part, each size three ways: \`one_copy\` (stored once), \`per_gpu\` (one GPU of the KV partition) and \`partition\` (over it, copies included). Each part also gives its \`precision\` (how its bytes are stored, with a \`label\`) and its \`model\` (\`target\`, \`draft\` or \`target_and_draft\`); a draft part the engine keeps in a pool of its own has \`separate_pool\` true and is left out of the totals. For example, configuration ${paramsText(example.params)} at ${Math.min(8192, example.predict.max_model_len ?? 8192).toLocaleString("en-US")} tokens: ${sizing}`,
+      `\`GET ${links.api}/attention\` with \`preset\`, each parameter and \`tokens\` gives what one request of that context holds in the KV cache, part by part, each size three ways: \`one_copy\` (stored once), \`per_gpu\` (one GPU of the KV partition) and \`partition\` (over it, copies included). Each part also gives its \`precision\` (how its bytes are stored, with a \`label\`) and its \`model\` (\`target\`, \`draft\` or \`target_and_draft\`). Every part counts in the totals, draft parts included; \`overhead.stored_in\` says where the engine keeps a part (\`shared_pool\`, \`own_pool\` or \`preallocated_slots\`), which is engine information, not the model's. For example, configuration ${paramsText(example.params)} at ${Math.min(8192, example.predict.max_model_len ?? 8192).toLocaleString("en-US")} tokens: ${sizing}`,
     );
   for (const selector of selectors) {
     const fields = caseFields?.[selector]?.groups ?? [];
