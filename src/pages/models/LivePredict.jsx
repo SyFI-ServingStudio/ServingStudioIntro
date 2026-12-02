@@ -894,7 +894,10 @@ function PredictReadMore({ body, name }) {
 }
 
 /* A rejected batch, in the service's words. One longer than the member's
-   max_model_len offers the members of the preset that go further. */
+   max_model_len offers the members of the preset that go further. Whether
+   such a member can be timed is known only once its tree loads, so the
+   offer promises the longer limit, not a prediction; the picked member says
+   if it cannot be timed yet. */
 function Failure({ failure, retry, preset, member, onPick }) {
   const reason = failure.reason ?? failure.message;
   const limit = failure.detail?.too_long?.max_model_len;
@@ -917,7 +920,10 @@ function Failure({ failure, retry, preset, member, onPick }) {
           <p className={s.failureText}>{reason}</p>
           {larger.length ? (
             <>
-              <p>Pick a configuration that goes further, or shorten the request:</p>
+              <p>
+                Shorten the request, or open a configuration that allows longer
+                ones (it says whether it can be timed yet):
+              </p>
               <div className={s.suggestions}>
                 {larger.map((m) => (
                   <button
