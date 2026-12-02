@@ -13,10 +13,22 @@ import s from "./Models.module.css";
    Analyzer's routes for one prediction or run under /analyzer/predictions and
    /analyzer/runs; the viewer's reads go there. */
 
+/* The viewer's code is fetched once, when a reader reaches for Read more
+   (pointer, focus or click), so it downloads while the data service analyzes
+   the prediction instead of after. */
+let viewerCode = null;
+function loadViewer() {
+  viewerCode ??= import("@servingstudio/ui/embed").catch((error) => {
+    viewerCode = null;
+    throw error;
+  });
+  return viewerCode;
+}
+// A failed fetch is retried, and reported, when the overlay renders the viewer.
+const prefetchViewer = () => void loadViewer().catch(() => {});
+
 const ResultViewer = lazy(() =>
-  import("@servingstudio/ui/embed").then((module) => ({
-    default: module.ResultViewer,
-  })),
+  loadViewer().then((module) => ({ default: module.ResultViewer })),
 );
 
 const LOADING = { margin: 0, padding: "48px 16px", textAlign: "center" };
@@ -52,7 +64,12 @@ export function ReadMoreButton({ onClick, disabled, busy }) {
     <button
       type="button"
       className={s.addButton}
-      onClick={onClick}
+      onPointerEnter={prefetchViewer}
+      onFocus={prefetchViewer}
+      onClick={(event) => {
+        prefetchViewer();
+        onClick(event);
+      }}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
     >
