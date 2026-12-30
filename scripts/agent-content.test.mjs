@@ -394,6 +394,40 @@ test("the real page bodies name every entry", async () => {
   );
 });
 
+test("a preset with a gpu axis is listed with every GPU it offers", async () => {
+  const { agentContent } = await import("./agent-content.mjs");
+  const sweeping = structuredClone(catalogs);
+  const axis = { name: "gpu", values: ["NVIDIA H200", "NVIDIA B200"] };
+  sweeping.models.checkpoints[0].presets[0].axes.unshift(axis);
+  sweeping.simulationPresets.presets[0].axes.unshift(axis);
+  const plugin = agentContent({
+    origin,
+    ...stubs,
+    pages: [
+      { id: "models", name: "Models", file: "models.html" },
+      { id: "kernels", name: "Kernels", file: "kernels.html" },
+    ],
+    fetchCatalogs: async () => sweeping,
+    simDir: fakeSim(),
+    log: { log() {}, warn() {} },
+  });
+  plugin.configResolved({ base: "/", root });
+  await plugin.buildStart();
+  const emitted = {};
+  plugin.generateBundle.call({
+    emitFile: ({ fileName, source }) => (emitted[fileName] = source),
+  });
+  assert.match(emitted["models.md"], /; NVIDIA H200 or NVIDIA B200; sweeps `gpu` /);
+  assert.match(
+    emitted["models.md"],
+    / on NVIDIA H200 or NVIDIA B200, worker `barebone`/,
+  );
+  assert.match(
+    emitted["models/Llama-3.1-8B/llama3_dense_tp.md"],
+    /; GPU NVIDIA H200 or NVIDIA B200\. /,
+  );
+});
+
 test("fetchCatalogs fails on an unreachable route or an empty list", async () => {
   const answers = {
     health: catalogs.health,

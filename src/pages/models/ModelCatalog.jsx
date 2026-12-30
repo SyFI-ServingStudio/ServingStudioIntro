@@ -5,6 +5,7 @@ import { shortGpu } from "../kernels/kernelData";
 import { openInPage, pageHref, setQuery, useQuery } from "../../url";
 import { Tag, ToggleTag, tagColor } from "../kernels/Tag";
 import { archLabel, CONTRACTS } from "./modelData";
+import { offeredGpus } from "./presetSpace";
 import { simsForArch } from "./servingRun";
 import s from "./Models.module.css";
 
@@ -103,7 +104,7 @@ function CheckpointRow({ checkpoint, sims }) {
   // Each preset counts its configurations and those that can be timed.
   const configurations = presets.reduce((sum, p) => sum + p.configurations, 0);
   const ready = presets.reduce((sum, p) => sum + (p.predictable ?? 0), 0);
-  const gpus = [...new Set(presets.map((p) => p.gpu))];
+  const gpus = [...new Set(presets.flatMap((p) => offeredGpus(p)))];
   const body = (
     <>
       <span className={s.archMain}>

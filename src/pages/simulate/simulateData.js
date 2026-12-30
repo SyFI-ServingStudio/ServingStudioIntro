@@ -82,6 +82,12 @@ export function memberFromConfiguration(member, state) {
   return { ...empty, loading: true };
 }
 
+/* The GPU a configuration's pool runs on: the one its details give. A service
+   from before presets had a GPU axis gives none, and its sim presets have one
+   GPU per pool, the catalog's. */
+export const poolGpu = (preset, member, role) =>
+  member.pools[role].gpu ?? preset.pools[role].gpu;
+
 // The pool whose worker drafts tokens, and how many per step.
 export const draftTokens = (member) =>
   Object.values(member.pools).find((p) => p.worker.draft_tokens != null)?.worker

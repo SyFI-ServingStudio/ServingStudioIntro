@@ -108,9 +108,10 @@ export function memberFromTree(member, tree) {
 }
 
 /* The member a link names, as `{params}`. A link that names none opens on
-   the preset's `default`; one that names some values but no member opens on
-   the member with the longest `max_model_len` among those that have them (the
-   first such, on a tie), else on the default, and says so (`unmatched`). */
+   the preset's `default`; one that names some values but no member (as a link
+   saved before the preset gained another axis) opens on the member with the
+   longest `max_model_len` among those that have them (the first such, on a
+   tie), else on the default, and says so (`unmatched`). */
 export function memberFromQuery(preset, query) {
   const members = presetMembers(preset);
   const names = preset.axes.map((axis) => axis.name);

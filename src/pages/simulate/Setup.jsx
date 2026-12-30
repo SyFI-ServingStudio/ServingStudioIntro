@@ -7,8 +7,15 @@ import { KvCapacity } from "../../components/KvCache";
 import { MemberPicker } from "../models/MemberPicker";
 import { StatusLine } from "../models/StatusParts";
 import { blockerText } from "../models/modelData";
-import { presetMembers } from "../models/presetSpace";
-import { count, draftTokens, rate, tokens, uploadWorkload } from "./simulateData";
+import { isGpuAxis, presetMembers } from "../models/presetSpace";
+import {
+  count,
+  draftTokens,
+  poolGpu,
+  rate,
+  tokens,
+  uploadWorkload,
+} from "./simulateData";
 import detail from "../kernels/KernelDetail.module.css";
 import models from "../models/Models.module.css";
 import s from "./Simulate.module.css";
@@ -143,13 +150,16 @@ export function Setup({
               </ToggleTag>
             ))}
           </Level>
-          <Level label="GPU">
-            {[...new Set(Object.values(preset.pools).map((p) => p.gpu))].map(
-              (gpu) => (
-                <Tag key={gpu} type="gpu" value={shortGpu(gpu)} />
-              ),
-            )}
-          </Level>
+          {/* A setup that serves several GPUs picks one below, as an axis. */}
+          {!preset.axes.some(isGpuAxis) && (
+            <Level label="GPU">
+              {[...new Set(Object.values(preset.pools).map((p) => p.gpu))].map(
+                (gpu) => (
+                  <Tag key={gpu} type="gpu" value={shortGpu(gpu)} />
+                ),
+              )}
+            </Level>
+          )}
           {preset.axes.length > 0 && (
             <div className={models.axes}>
               <MemberPicker
@@ -203,7 +213,7 @@ function MemberLine({ preset, member, capture, replayed }) {
             .map(([role, pool]) =>
               [
                 pools.length > 1 && role,
-                `${pool.replicas} ${pool.replicas === 1 ? "replica" : "replicas"} of ${pool.gpus_per_replica ?? "?"} ${shortGpu(preset.pools[role].gpu)}`,
+                `${pool.replicas} ${pool.replicas === 1 ? "replica" : "replicas"} of ${pool.gpus_per_replica ?? "?"} ${shortGpu(poolGpu(preset, member, role))}`,
               ]
                 .filter(Boolean)
                 .join(" "),
@@ -241,7 +251,7 @@ function KvCacheGroup({ preset, member }) {
           key={role}
           kv={pool.kv_cache}
           role={pools.length > 1 || role === "stage" ? role : null}
-          gpu={shortGpu(preset.pools[role].gpu)}
+          gpu={shortGpu(poolGpu(preset, member, role))}
         />
       ))}
     </section>

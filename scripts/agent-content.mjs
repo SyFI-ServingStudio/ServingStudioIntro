@@ -52,6 +52,7 @@ import {
   renderKernelPage,
 } from "./agent-detail-pages.mjs";
 import { htmlToMarkdown, prerenderPages } from "./prerender-pages.mjs";
+import { offeredGpus } from "../src/pages/models/presetSpace.js";
 import { archOfSim, RUN_VIEW } from "../src/pages/models/servingRun.js";
 import { injectStaticContent } from "./static-markup.mjs";
 import {
@@ -151,7 +152,7 @@ function modelsBody({ models }, links) {
     for (const preset of checkpoint.presets) {
       const details = [
         code(preset.id),
-        preset.gpu,
+        offeredGpus(preset).join(" or "),
         preset.axes.length ? `sweeps ${axesText(preset.axes)}` : null,
         constraintsText(preset.constraints),
         `${preset.predictable ?? "?"} of ${plural(preset.configurations, "configuration")} can be timed`,
@@ -244,7 +245,7 @@ function servingRunsBody({ models, simulationPresets, workloads }, links) {
     }
     const pools = Object.entries(preset.pools).map(
       ([role, pool]) =>
-        `${role}: [${text(archNames.get(pool.arch_preset) ?? pool.arch)}](${links.file(deploymentPagePath(pool.arch_preset))}) on ${pool.gpu}, worker ${code(pool.worker)}`,
+        `${role}: [${text(archNames.get(pool.arch_preset) ?? pool.arch)}](${links.file(deploymentPagePath(pool.arch_preset))}) on ${offeredGpus(preset, pool.gpu).join(" or ")}, worker ${code(pool.worker)}`,
     );
     const captures = preset.captures.map((capture) => {
       const facts = capture.facts;
