@@ -21,8 +21,8 @@ export function StatusLine({ blocked, children }) {
 export function UnmatchedNotice() {
   return (
     <p className={s.notice} role="status">
-      The link named values no configuration of this deployment has, so the closest
-      one is shown.
+      The link does not name one configuration of this deployment, so the closest
+      one is shown. Check its GPU and other settings.
     </p>
   );
 }
