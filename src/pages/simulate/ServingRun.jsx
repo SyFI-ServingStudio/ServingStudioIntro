@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { openInPage, pageHref, readQuery, setQuery, useQuery } from "../../url";
-import { archLabel, archNames, memberFromQuery } from "../models/modelData";
+import {
+  archLabel,
+  archNames,
+  closestMember,
+  memberFromQuery,
+} from "../models/modelData";
+import { isGpuAxis, presetMembers } from "../models/presetSpace";
 import {
   deploymentQuery,
   prefixSimParams,
@@ -194,10 +200,23 @@ function Deployments({ catalog, checkpoint, preset }) {
   );
 }
 
+/* The setup's configuration a link names. One that names none opens on the
+   setup's default, on the GPU picked for the deployment when the setup offers
+   it: going from one view to the other does not change the GPU. */
+function runMember(preset, url) {
+  const params = simParams(url);
+  const picked = memberFromQuery(preset, params);
+  if (Object.keys(params).length || !preset.axes.some(isGpuAxis)) return picked;
+  const names = preset.axes.map((axis) => axis.name);
+  const { params: start } = picked.member;
+  const member = closestMember(presetMembers(preset), names, start, "gpu", url.gpu);
+  return member ? { member } : picked;
+}
+
 function Workbench({ catalog, choices, workloads, deployments }) {
   const url = readQuery();
   const preset = choices.find((p) => p.id === url.sim) ?? choices[0];
-  const picked = memberFromQuery(preset, simParams(url));
+  const picked = runMember(preset, url);
   const { unmatched } = picked;
   // The picked configuration as the service describes it: GPUs, pools, KV
   // caches and what it cannot run.
