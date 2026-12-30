@@ -13,7 +13,7 @@ import {
   memberFromTree,
   shortReference,
 } from "./modelData";
-import { presetMembers } from "./presetSpace";
+import { isGpuAxis, presetMembers } from "./presetSpace";
 import { useStickyTop } from "../../hooks/useStickyTop";
 import { CostTreeExplorer } from "./CostTreeExplorer";
 import { StatusLine, UnmatchedNotice } from "./StatusParts";
@@ -164,9 +164,12 @@ function Explorer({ catalog, checkpoint, preset }) {
             </ToggleTag>
           ))}
         </Level>
-        <Level label="GPU">
-          <Tag type="gpu" value={shortGpu(preset.gpu)} />
-        </Level>
+        {/* A preset that serves several GPUs picks one below, as an axis. */}
+        {!preset.axes.some(isGpuAxis) && (
+          <Level label="GPU">
+            <Tag type="gpu" value={shortGpu(preset.gpu)} />
+          </Level>
+        )}
         {preset.axes.length > 0 && (
           <div className={s.axes}>
             <MemberPicker

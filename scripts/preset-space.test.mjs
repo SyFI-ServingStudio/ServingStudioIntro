@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, presetMembers } from "../src/pages/models/presetSpace.js";
+import {
+  compile,
+  offeredGpus,
+  presetMembers,
+} from "../src/pages/models/presetSpace.js";
 
 const run = (text, env = {}) => compile(text)(env);
 
@@ -74,4 +78,27 @@ test("a compound axis binds its row's fields, and derived names come first", () 
 
 test("a preset with no axes has one member", () => {
   assert.deepEqual(presetMembers({ axes: [] }), [{ params: {} }]);
+});
+
+test("a preset offers its GPU axis's values, or its one GPU", () => {
+  const preset = {
+    gpu: "NVIDIA B200",
+    axes: [
+      { name: "gpu", values: ["NVIDIA B200", "NVIDIA H200"] },
+      { name: "layout", values: ["wide", "narrow"] },
+    ],
+    constraints: ['gpu == "NVIDIA B200" or layout == "wide"'],
+  };
+  assert.deepEqual(offeredGpus(preset), ["NVIDIA B200", "NVIDIA H200"]);
+  assert.deepEqual(
+    presetMembers(preset).map((m) => Object.values(m.params)),
+    [
+      ["NVIDIA B200", "wide"],
+      ["NVIDIA B200", "narrow"],
+      ["NVIDIA H200", "wide"],
+    ],
+  );
+  assert.deepEqual(offeredGpus({ gpu: "NVIDIA H200", axes: [] }), ["NVIDIA H200"]);
+  // A sim preset has a GPU per pool.
+  assert.deepEqual(offeredGpus({ axes: [] }, "NVIDIA H200"), ["NVIDIA H200"]);
 });

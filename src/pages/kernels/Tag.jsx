@@ -34,6 +34,7 @@ const COLORS = {
   },
   gpu: {
     B200: "#8fd14f",
+    B300: "#4fcf6b",
     H200: "#e58cf0",
   },
 };

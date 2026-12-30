@@ -21,6 +21,7 @@ import {
   predictable,
   text,
 } from "./markdown-text.mjs";
+import { offeredGpus } from "../src/pages/models/presetSpace.js";
 import { RUN_VIEW, simsForArch } from "../src/pages/models/servingRun.js";
 
 // Requests in flight at once while reading the per-kind and per-tree routes.
@@ -375,7 +376,7 @@ export function renderDeploymentPage({
   const lines = [
     `# ${text(checkpoint.name)}: ${text(name)} | ServingStudio Models`,
     "",
-    `Deployment ${code(preset.id)} of ${text(checkpoint.name)} (${code(checkpoint.checkpoint)}, family ${text(checkpoint.family)}). Arch ${code(preset.arch)}; ${CONTRACTS[preset.contract] ?? preset.contract}; GPU ${preset.gpu}. Interactive page, with its cost tree and live prediction: ${links.page("models", { preset: preset.id })}. All models: ${links.file("models.md")}.`,
+    `Deployment ${code(preset.id)} of ${text(checkpoint.name)} (${code(checkpoint.checkpoint)}, family ${text(checkpoint.family)}). Arch ${code(preset.arch)}; ${CONTRACTS[preset.contract] ?? preset.contract}; GPU ${offeredGpus(preset).join(" or ")}. Interactive page, with its cost tree and live prediction: ${links.page("models", { preset: preset.id })}. All models: ${links.file("models.md")}.`,
     "",
     "## Configurations",
     "",

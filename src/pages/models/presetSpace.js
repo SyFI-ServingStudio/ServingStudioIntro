@@ -210,6 +210,17 @@ export function compile(text) {
   return expression;
 }
 
+/* ---------- GPUs ---------- */
+
+/* The axis that picks the GPU. A preset that serves several GPUs has one, and
+   the `gpu` its catalog entry gives is then only the first. */
+export const isGpuAxis = (axis) => axis.name === "gpu";
+
+/* Every GPU a preset offers: its GPU axis's values, else its one `gpu`. A sim
+   preset has a `gpu` per pool, so its caller passes the pool's. */
+export const offeredGpus = (preset, gpu = preset.gpu) =>
+  preset.axes.find(isGpuAxis)?.values ?? [gpu];
+
 /* ---------- Members ---------- */
 
 const product = (lists) =>
